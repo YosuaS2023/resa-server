@@ -60,10 +60,11 @@ public:
 
 		core->logLn(
 			LogLevel::Message,
-			"[PartnerLicense] Verified '%s' (partner_id=%s, allowed_ip=%s)",
+			"[PartnerLicense] Verified '%s' (partner_id=%s, allowed_ip=%s, ip_check=%s)",
 			licenseData.serverName.c_str(),
 			licenseData.partnerId.c_str(),
-			licenseData.allowedIp.c_str());
+			licenseData.allowedIp.c_str(),
+			res.ipVerificationMode.c_str());
 
 		core->getPlayers().getPlayerConnectDispatcher().addEventHandler(this, EventPriority_Highest);
 	}

@@ -28,6 +28,7 @@ struct VerificationResult
 {
 	bool valid = false;
 	std::string error;
+	std::string ipVerificationMode;
 	PartnerLicenseData data;
 };
 
