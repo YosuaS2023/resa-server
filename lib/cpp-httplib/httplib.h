@@ -7757,7 +7757,11 @@ inline bool SSLClient::initialize_ssl(Socket &socket, Error &error) {
             return false;
           }
 
+#if OPENSSL_VERSION_NUMBER >= 0x30000000L
           auto server_cert = SSL_get1_peer_certificate(ssl2);
+#else
+          auto server_cert = SSL_get_peer_certificate(ssl2);
+#endif
 
           if (server_cert == nullptr) {
             error = Error::SSLServerVerification;
