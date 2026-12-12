@@ -24,6 +24,7 @@ public:
     ResourceState GetState() const { return state_; }
     const ResourceMetaData& GetMeta() const { return meta_; }
     lua_State* GetLua() const { return L_; }
+    uint64_t GetGeneration() const { return generation_; }
 
 private:
     void InitLuaEnvironment();
@@ -34,6 +35,7 @@ private:
     ResourceState state_ = ResourceState::Stopped;
     ResourceManager* manager_ = nullptr;
     lua_State* L_ = nullptr;
+    uint64_t generation_ = 0;
 };
 
 } // namespace Resa

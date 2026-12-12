@@ -38,8 +38,16 @@ void EventManager::TriggerEvent(const std::string& eventName, const std::vector<
     auto it = listeners_.find(eventName);
     if (it == listeners_.end()) return;
 
-    for (const auto& listener : it->second) {
-        if (!listener.resource || listener.resource->GetState() != ResourceState::Running) {
+    // Snapshot listeners because handlers (e.g. onResourceStop) may add/remove listeners
+    std::vector<EventListener> listenersCopy = it->second;
+    const bool allowStopping = (eventName == "onResourceStop");
+
+    for (const auto& listener : listenersCopy) {
+        if (!listener.resource) {
+            continue;
+        }
+        ResourceState state = listener.resource->GetState();
+        if (state != ResourceState::Running && !(allowStopping && state == ResourceState::Stopping)) {
             continue;
         }
 

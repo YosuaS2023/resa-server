@@ -139,6 +139,7 @@ set(BUILD_LEGACY_COMPONENTS TRUE CACHE BOOL "Whether to build the legacy compone
 set(BUILD_TEST_COMPONENTS FALSE CACHE BOOL "Whether to build the test component")
 set(BUILD_SQLITE_COMPONENT TRUE CACHE BOOL "Whether to build the SQLite component")
 set(BUILD_FIXES_COMPONENT FALSE CACHE BOOL "Whether to build the Fixes component")
+set(BUILD_PARTNER_LICENSE_COMPONENT TRUE CACHE BOOL "Whether to build the PartnerLicense component")
 
 if (UNIX)
 	set(BUILD_ABI_CHECK_TOOL TRUE CACHE BOOL "Whether to build the abi-check tool")

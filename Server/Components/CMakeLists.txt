@@ -55,3 +55,7 @@ if(BUILD_TEST_COMPONENTS)
 endif()
 
 add_subdirectory(CustomModels)
+
+if(BUILD_PARTNER_LICENSE_COMPONENT)
+	add_subdirectory(PartnerLicense)
+endif()

@@ -23,6 +23,7 @@
 #include <string>
 #include <unordered_map>
 #include <algorithm>
+#include <cstdint>
 
 namespace Resa {
 
@@ -342,17 +343,196 @@ void KillTimersForResource(Resource* resource) {
 }
 
 // ----------------------------------------------------------------------------
-// Inter-Resource Exports
+// Resource & Inter-Resource Exports
 // ----------------------------------------------------------------------------
+static Resource* GetCurrentResource(lua_State* L) {
+    lua_pushstring(L, "__resa_resource");
+    lua_gettable(L, LUA_REGISTRYINDEX);
+    Resource* res = static_cast<Resource*>(lua_touserdata(L, -1));
+    lua_pop(L, 1);
+    return res;
+}
+
+static int Lua_GetCurrentResourceName(lua_State* L) {
+    Resource* res = GetCurrentResource(L);
+    if (res) {
+        lua_pushstring(L, res->GetName().c_str());
+    } else {
+        lua_pushnil(L);
+    }
+    return 1;
+}
+
+static int Lua_GetResourceState(lua_State* L) {
+    const char* resName = luaL_checkstring(L, 1);
+    Resource* res = ResourceManager::Get().GetResource(resName);
+    if (!res) {
+        lua_pushstring(L, "missing");
+        return 1;
+    }
+    switch (res->GetState()) {
+        case ResourceState::Starting: lua_pushstring(L, "starting"); break;
+        case ResourceState::Running:  lua_pushstring(L, "started"); break;
+        case ResourceState::Stopping: lua_pushstring(L, "stopping"); break;
+        default:                      lua_pushstring(L, "stopped"); break;
+    }
+    return 1;
+}
+
+static void CopyLuaValue(lua_State* src, int idx, lua_State* dst, int depth = 0, std::vector<const void*>* activeTables = nullptr);
+
+static int Lua_ExportCallbackProxy(lua_State* L) {
+    const char* targetResName = lua_tostring(L, lua_upvalueindex(1));
+    int ref = static_cast<int>(lua_tointeger(L, lua_upvalueindex(2)));
+    uint64_t expectedGen = static_cast<uint64_t>(lua_tointeger(L, lua_upvalueindex(3)));
+
+    Resource* targetRes = targetResName ? ResourceManager::Get().GetResource(targetResName) : nullptr;
+    if (!targetRes || targetRes->GetState() != ResourceState::Running || targetRes->GetGeneration() != expectedGen) {
+        return 0;
+    }
+
+    lua_State* targetL = targetRes->GetLua();
+    if (!targetL) {
+        return 0;
+    }
+
+    int nargs = lua_gettop(L);
+    if (targetL == L) {
+        lua_rawgeti(L, LUA_REGISTRYINDEX, ref);
+        if (!lua_isfunction(L, -1)) {
+            lua_pop(L, 1);
+            return 0;
+        }
+        for (int i = 1; i <= nargs; ++i) {
+            lua_pushvalue(L, i);
+        }
+        if (lua_pcall(L, nargs, LUA_MULTRET, 0) != LUA_OK) {
+            const char* err = lua_tostring(L, -1);
+            std::string errMsg = err ? err : "unknown error";
+            lua_pop(L, 1);
+            return luaL_error(L, "Error in export callback of '%s': %s", targetResName, errMsg.c_str());
+        }
+        return lua_gettop(L) - nargs;
+    }
+
+    int targetTop = lua_gettop(targetL);
+    if (!lua_checkstack(targetL, nargs + 4)) {
+        return luaL_error(L, "Lua stack overflow invoking export callback of '%s'", targetResName);
+    }
+
+    lua_rawgeti(targetL, LUA_REGISTRYINDEX, ref);
+    if (!lua_isfunction(targetL, -1)) {
+        lua_settop(targetL, targetTop);
+        return 0;
+    }
+
+    for (int i = 1; i <= nargs; ++i) {
+        CopyLuaValue(L, i, targetL);
+    }
+
+    if (lua_pcall(targetL, nargs, LUA_MULTRET, 0) != LUA_OK) {
+        const char* err = lua_tostring(targetL, -1);
+        std::string errMsg = err ? err : "unknown error";
+        lua_settop(targetL, targetTop);
+        return luaL_error(L, "Error in export callback of '%s': %s", targetResName, errMsg.c_str());
+    }
+
+    int returnCount = lua_gettop(targetL) - targetTop;
+    if (!lua_checkstack(L, returnCount + 2)) {
+        lua_settop(targetL, targetTop);
+        return luaL_error(L, "Lua stack overflow returning from export callback of '%s'", targetResName);
+    }
+
+    for (int i = 1; i <= returnCount; ++i) {
+        CopyLuaValue(targetL, targetTop + i, L);
+    }
+    lua_settop(targetL, targetTop);
+    return returnCount;
+}
+
+static void CopyLuaValue(lua_State* src, int idx, lua_State* dst, int depth, std::vector<const void*>* activeTables) {
+    int absIdx = lua_absindex(src, idx);
+    int type = lua_type(src, absIdx);
+
+    switch (type) {
+        case LUA_TBOOLEAN:
+            lua_pushboolean(dst, lua_toboolean(src, absIdx));
+            break;
+        case LUA_TNUMBER:
+            if (lua_isinteger(src, absIdx)) {
+                lua_pushinteger(dst, lua_tointeger(src, absIdx));
+            } else {
+                lua_pushnumber(dst, lua_tonumber(src, absIdx));
+            }
+            break;
+        case LUA_TSTRING: {
+            size_t len = 0;
+            const char* str = lua_tolstring(src, absIdx, &len);
+            lua_pushlstring(dst, str ? str : "", len);
+            break;
+        }
+        case LUA_TTABLE: {
+            constexpr int kMaxTableDepth = 32;
+            if (depth >= kMaxTableDepth) {
+                lua_pushnil(dst);
+                break;
+            }
+            const void* ptr = lua_topointer(src, absIdx);
+            std::vector<const void*> localActive;
+            if (!activeTables) {
+                activeTables = &localActive;
+            }
+            if (std::find(activeTables->begin(), activeTables->end(), ptr) != activeTables->end()) {
+                lua_pushnil(dst);
+                break;
+            }
+            if (!lua_checkstack(src, 4) || !lua_checkstack(dst, 4)) {
+                lua_pushnil(dst);
+                break;
+            }
+
+            activeTables->push_back(ptr);
+            lua_newtable(dst);
+            lua_pushnil(src);
+            while (lua_next(src, absIdx) != 0) {
+                CopyLuaValue(src, -2, dst, depth + 1, activeTables);
+                CopyLuaValue(src, -1, dst, depth + 1, activeTables);
+                if (!lua_isnil(dst, -2)) {
+                    lua_rawset(dst, -3);
+                } else {
+                    lua_pop(dst, 2);
+                }
+                lua_pop(src, 1);
+            }
+            activeTables->pop_back();
+            break;
+        }
+        case LUA_TFUNCTION: {
+            Resource* srcRes = GetCurrentResource(src);
+            if (!srcRes || srcRes->GetLua() != src) {
+                lua_pushnil(dst);
+                break;
+            }
+            lua_pushvalue(src, absIdx);
+            int ref = luaL_ref(src, LUA_REGISTRYINDEX);
+            lua_pushstring(dst, srcRes->GetName().c_str());
+            lua_pushinteger(dst, ref);
+            lua_pushinteger(dst, static_cast<lua_Integer>(srcRes->GetGeneration()));
+            lua_pushcclosure(dst, Lua_ExportCallbackProxy, 3);
+            break;
+        }
+        default:
+            lua_pushnil(dst);
+            break;
+    }
+}
+
 static int Lua_RegisterExport(lua_State* L) {
     const char* exportName = luaL_checkstring(L, 1);
     if (!lua_isfunction(L, 2)) {
         return luaL_error(L, "RegisterExport expected function as 2nd argument");
     }
-    lua_pushstring(L, "__resa_resource");
-    lua_gettable(L, LUA_REGISTRYINDEX);
-    Resource* res = static_cast<Resource*>(lua_touserdata(L, -1));
-    lua_pop(L, 1);
+    Resource* res = GetCurrentResource(L);
     if (!res) return 0;
 
     lua_pushvalue(L, 2);
@@ -381,7 +561,31 @@ static int Lua_CallExport(lua_State* L) {
         return luaL_error(L, "Lua state not available for resource '%s'", resName);
     }
 
+    if (targetL == L) {
+        int baseTop = lua_gettop(L);
+        lua_rawgeti(L, LUA_REGISTRYINDEX, ref);
+        if (!lua_isfunction(L, -1)) {
+            lua_settop(L, baseTop);
+            return luaL_error(L, "Export '%s' in resource '%s' is not a function", funcName, resName);
+        }
+        for (int i = 3; i <= 2 + nargs; ++i) {
+            lua_pushvalue(L, i);
+        }
+        int status = lua_pcall(L, nargs, LUA_MULTRET, 0);
+        if (status != LUA_OK) {
+            const char* err = lua_tostring(L, -1);
+            std::string errMsg = err ? err : "unknown error";
+            lua_settop(L, baseTop);
+            return luaL_error(L, "Error in export '%s' of '%s': %s", funcName, resName, errMsg.c_str());
+        }
+        return lua_gettop(L) - baseTop;
+    }
+
     int targetTop = lua_gettop(targetL);
+    if (!lua_checkstack(targetL, nargs + 4)) {
+        return luaL_error(L, "Lua stack overflow calling export '%s' in '%s'", funcName, resName);
+    }
+
     lua_rawgeti(targetL, LUA_REGISTRYINDEX, ref);
     if (!lua_isfunction(targetL, -1)) {
         lua_settop(targetL, targetTop);
@@ -389,19 +593,7 @@ static int Lua_CallExport(lua_State* L) {
     }
 
     for (int i = 3; i <= 2 + nargs; ++i) {
-        if (lua_isboolean(L, i)) {
-            lua_pushboolean(targetL, lua_toboolean(L, i));
-        } else if (lua_isinteger(L, i)) {
-            lua_pushinteger(targetL, lua_tointeger(L, i));
-        } else if (lua_isnumber(L, i)) {
-            lua_pushnumber(targetL, lua_tonumber(L, i));
-        } else if (lua_isstring(L, i)) {
-            lua_pushstring(targetL, lua_tostring(L, i));
-        } else if (lua_isnil(L, i)) {
-            lua_pushnil(targetL);
-        } else {
-            lua_pushnil(targetL);
-        }
+        CopyLuaValue(L, i, targetL);
     }
 
     int status = lua_pcall(targetL, nargs, LUA_MULTRET, 0);
@@ -413,21 +605,13 @@ static int Lua_CallExport(lua_State* L) {
     }
 
     int returnCount = lua_gettop(targetL) - targetTop;
+    if (!lua_checkstack(L, returnCount + 2)) {
+        lua_settop(targetL, targetTop);
+        return luaL_error(L, "Lua stack overflow returning from export '%s' in '%s'", funcName, resName);
+    }
+
     for (int i = 1; i <= returnCount; ++i) {
-        int idx = targetTop + i;
-        if (lua_isboolean(targetL, idx)) {
-            lua_pushboolean(L, lua_toboolean(targetL, idx));
-        } else if (lua_isinteger(targetL, idx)) {
-            lua_pushinteger(L, lua_tointeger(targetL, idx));
-        } else if (lua_isnumber(targetL, idx)) {
-            lua_pushnumber(L, lua_tonumber(targetL, idx));
-        } else if (lua_isstring(targetL, idx)) {
-            lua_pushstring(L, lua_tostring(targetL, idx));
-        } else if (lua_isnil(targetL, idx)) {
-            lua_pushnil(L);
-        } else {
-            lua_pushnil(L);
-        }
+        CopyLuaValue(targetL, targetTop + i, L);
     }
     lua_settop(targetL, targetTop);
     return returnCount;
@@ -3943,6 +4127,8 @@ void RegisterBindings(lua_State* L, Resource* resource) {
     lua_register(L, "AddEventHandler", Lua_AddEventHandler);
     lua_register(L, "TriggerEvent", Lua_TriggerEvent);
     lua_register(L, "RegisterCommand", Lua_RegisterCommand);
+    lua_register(L, "GetCurrentResourceName", Lua_GetCurrentResourceName);
+    lua_register(L, "GetResourceState", Lua_GetResourceState);
 
     // Timers
     lua_register(L, "SetTimer", Lua_SetTimer);
@@ -4313,8 +4499,12 @@ void RegisterBindings(lua_State* L, Resource* resource) {
                 local resProxy = {}
                 setmetatable(resProxy, {
                     __index = function(_, fnName)
-                        return function(...)
-                            return __CallExport(resName, fnName, ...)
+                        return function(first, ...)
+                            if first == resProxy then
+                                return __CallExport(resName, fnName, ...)
+                            else
+                                return __CallExport(resName, fnName, first, ...)
+                            end
                         end
                     end
                 })

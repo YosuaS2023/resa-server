@@ -154,6 +154,7 @@ void Resource::InitLuaEnvironment() {
     L_ = luaL_newstate();
     if (!L_) return;
 
+    ++generation_;
     luaL_openlibs(L_);
     RegisterBindings(L_, this);
 }
@@ -225,14 +226,14 @@ bool Resource::Start() {
 }
 
 bool Resource::Stop() {
-    if (state_ == ResourceState::Stopped) {
+    if (state_ == ResourceState::Stopped || state_ == ResourceState::Stopping) {
         return true;
     }
 
     state_ = ResourceState::Stopping;
     manager_->Log("Stopping resource: " + meta_.name);
 
-    // Fire onResourceStop event
+    // Fire onResourceStop event while stopping resource's Lua state is still active
     std::vector<LuaValue> args = { meta_.name };
     EventManager::Get().TriggerEvent("onResourceStop", args);
 
