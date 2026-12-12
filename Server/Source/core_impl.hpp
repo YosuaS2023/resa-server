@@ -2251,9 +2251,21 @@ public:
 		String input(String(password) + String(salt));
 
 		unsigned char md[SHA256_DIGEST_LENGTH];
-		size_t md_len = 0;
+		unsigned int md_len = 0;
+		EVP_MD_CTX* md_ctx = EVP_MD_CTX_new();
+		if (!md_ctx)
+		{
+			return false;
+		}
 
-		if (!EVP_Q_digest(NULL, "SHA256", NULL, input.data(), input.length(), md, &md_len))
+		bool success =
+			EVP_DigestInit_ex(md_ctx, EVP_sha256(), NULL) == 1 &&
+			EVP_DigestUpdate(md_ctx, input.data(), input.length()) == 1 &&
+			EVP_DigestFinal_ex(md_ctx, md, &md_len) == 1 &&
+			md_len == SHA256_DIGEST_LENGTH;
+
+		EVP_MD_CTX_free(md_ctx);
+		if (!success)
 		{
 			return false;
 		}
