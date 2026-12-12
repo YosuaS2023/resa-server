@@ -9,6 +9,7 @@ list(REMOVE_ITEM LUA_SOURCES
 )
 
 add_library(lua-lib STATIC ${LUA_SOURCES})
+set_property(TARGET lua-lib PROPERTY POSITION_INDEPENDENT_CODE ON)
 
 target_include_directories(lua-lib PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}

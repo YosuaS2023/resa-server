@@ -18,6 +18,8 @@
 #include <Server/Components/Actors/actors.hpp>
 #include <Server/Components/Variables/variables.hpp>
 #include <Server/Components/Classes/classes.hpp>
+#include <Server/Components/Console/console.hpp>
+#include <Server/Components/TextDraws/textdraws.hpp>
 #include <sstream>
 #include <vector>
 #include <string>
@@ -4111,6 +4113,1159 @@ static int Lua_GetPlayerSerial(lua_State* L) {
 }
 
 // ============================================================================
+// Extended Player, Camera, Sound, Vehicle, Object, Checkpoint, Pickup, Actor & Core APIs
+// ============================================================================
+
+static int Lua_IsPlayerConnected(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    ICore* core = ResourceManager::Get().GetCore();
+    lua_pushboolean(L, core && core->getPlayers().get(playerId) != nullptr);
+    return 1;
+}
+
+static int Lua_IsPlayerNPC(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    ICore* core = ResourceManager::Get().GetCore();
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    lua_pushboolean(L, player && player->isBot());
+    return 1;
+}
+
+static int Lua_IsPlayerAdmin(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    ICore* core = ResourceManager::Get().GetCore();
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    auto* consoleData = player ? queryExtension<IPlayerConsoleData>(player) : nullptr;
+    lua_pushboolean(L, consoleData && consoleData->hasConsoleAccess());
+    return 1;
+}
+
+static int Lua_GetPlayerVersion(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    ICore* core = ResourceManager::Get().GetCore();
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    if (player) {
+        StringView ver = player->getClientVersionName();
+        lua_pushlstring(L, ver.data(), ver.length());
+    } else {
+        lua_pushstring(L, "");
+    }
+    return 1;
+}
+
+static int Lua_SetPlayerChatBubble(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    const char* text = luaL_checkstring(L, 2);
+    uint32_t colour = static_cast<uint32_t>(luaL_checkinteger(L, 3));
+    float drawDistance = static_cast<float>(luaL_checknumber(L, 4));
+    int expireTime = static_cast<int>(luaL_checkinteger(L, 5));
+
+    ICore* core = ResourceManager::Get().GetCore();
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    if (player) {
+        player->setChatBubble(StringView(text), Colour::FromRGBA(colour), drawDistance, Milliseconds(expireTime));
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_TogglePlayerClock(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    bool toggle = lua_toboolean(L, 2) != 0;
+    ICore* core = ResourceManager::Get().GetCore();
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    if (player) {
+        player->useClock(toggle);
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_SetPlayerWorldBounds(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    float xMax = static_cast<float>(luaL_checknumber(L, 2));
+    float xMin = static_cast<float>(luaL_checknumber(L, 3));
+    float yMax = static_cast<float>(luaL_checknumber(L, 4));
+    float yMin = static_cast<float>(luaL_checknumber(L, 5));
+    ICore* core = ResourceManager::Get().GetCore();
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    if (player) {
+        player->setWorldBounds(Vector4(xMax, xMin, yMax, yMin));
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_SetPlayerShopName(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    const char* shopName = luaL_checkstring(L, 2);
+    ICore* core = ResourceManager::Get().GetCore();
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    if (player) {
+        player->setShopName(StringView(shopName));
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_GetPlayerTargetPlayer(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    ICore* core = ResourceManager::Get().GetCore();
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    IPlayer* target = player ? player->getTargetPlayer() : nullptr;
+    lua_pushinteger(L, target ? target->getID() : INVALID_PLAYER_ID);
+    return 1;
+}
+
+static int Lua_GetPlayerTargetActor(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    ICore* core = ResourceManager::Get().GetCore();
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    IActor* target = player ? player->getTargetActor() : nullptr;
+    lua_pushinteger(L, target ? target->getID() : INVALID_ACTOR_ID);
+    return 1;
+}
+
+static int Lua_GetPlayerCameraFrontVector(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    ICore* core = ResourceManager::Get().GetCore();
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    if (player) {
+        const Vector3& v = player->getAimData().camFrontVector;
+        lua_pushnumber(L, v.x);
+        lua_pushnumber(L, v.y);
+        lua_pushnumber(L, v.z);
+        return 3;
+    }
+    return 0;
+}
+
+static int Lua_GetPlayerCameraMode(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    ICore* core = ResourceManager::Get().GetCore();
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    lua_pushinteger(L, player ? static_cast<int>(player->getAimData().camMode) : -1);
+    return 1;
+}
+
+static int Lua_GetPlayerCameraAspectRatio(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    ICore* core = ResourceManager::Get().GetCore();
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    lua_pushnumber(L, player ? player->getAimData().aspectRatio : 0.0f);
+    return 1;
+}
+
+static int Lua_GetPlayerCameraZoom(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    ICore* core = ResourceManager::Get().GetCore();
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    lua_pushnumber(L, player ? player->getAimData().camZoom : 0.0f);
+    return 1;
+}
+
+static int Lua_AttachCameraToObject(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    int objectId = static_cast<int>(luaL_checkinteger(L, 2));
+    ICore* core = ResourceManager::Get().GetCore();
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IObjectsComponent* objects = components ? components->queryComponent<IObjectsComponent>() : nullptr;
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    IObject* obj = objects ? objects->get(objectId) : nullptr;
+    if (player && obj) {
+        player->attachCameraToObject(*obj);
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_AttachCameraToPlayerObject(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    int objectId = static_cast<int>(luaL_checkinteger(L, 2));
+    ICore* core = ResourceManager::Get().GetCore();
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    auto* pod = player ? queryExtension<IPlayerObjectData>(player) : nullptr;
+    IPlayerObject* obj = pod ? pod->get(objectId) : nullptr;
+    if (player && obj) {
+        player->attachCameraToObject(*obj);
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_GetPlayerAnimationIndex(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    ICore* core = ResourceManager::Get().GetCore();
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    lua_pushinteger(L, player ? static_cast<int>(player->getAnimationData().ID) : 0);
+    return 1;
+}
+
+static int Lua_GetAnimationName(lua_State* L) {
+    int index = static_cast<int>(luaL_checkinteger(L, 1));
+    Pair<StringView, StringView> names = splitAnimationNames(index);
+    lua_pushlstring(L, names.first.data(), names.first.length());
+    lua_pushlstring(L, names.second.data(), names.second.length());
+    return 2;
+}
+
+static int Lua_SelectTextDraw(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    uint32_t hoverColour = static_cast<uint32_t>(luaL_checkinteger(L, 2));
+    ICore* core = ResourceManager::Get().GetCore();
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    auto* tdData = player ? queryExtension<IPlayerTextDrawData>(player) : nullptr;
+    if (tdData) {
+        tdData->beginSelection(Colour::FromRGBA(hoverColour));
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_CancelSelectTextDraw(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    ICore* core = ResourceManager::Get().GetCore();
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    auto* tdData = player ? queryExtension<IPlayerTextDrawData>(player) : nullptr;
+    if (tdData) {
+        tdData->endSelection();
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_SelectObject(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    ICore* core = ResourceManager::Get().GetCore();
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    auto* pod = player ? queryExtension<IPlayerObjectData>(player) : nullptr;
+    if (pod) {
+        pod->beginSelecting();
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_EditObject(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    int objectId = static_cast<int>(luaL_checkinteger(L, 2));
+    ICore* core = ResourceManager::Get().GetCore();
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IObjectsComponent* objects = components ? components->queryComponent<IObjectsComponent>() : nullptr;
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    auto* pod = player ? queryExtension<IPlayerObjectData>(player) : nullptr;
+    IObject* obj = objects ? objects->get(objectId) : nullptr;
+    if (pod && obj) {
+        pod->beginEditing(*obj);
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_EditPlayerObject(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    int objectId = static_cast<int>(luaL_checkinteger(L, 2));
+    ICore* core = ResourceManager::Get().GetCore();
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    auto* pod = player ? queryExtension<IPlayerObjectData>(player) : nullptr;
+    IPlayerObject* obj = pod ? pod->get(objectId) : nullptr;
+    if (pod && obj) {
+        pod->beginEditing(*obj);
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_EditAttachedObject(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    int index = static_cast<int>(luaL_checkinteger(L, 2));
+    ICore* core = ResourceManager::Get().GetCore();
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    auto* pod = player ? queryExtension<IPlayerObjectData>(player) : nullptr;
+    if (pod && pod->hasAttachedObject(index)) {
+        pod->editAttachedObject(index);
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_CancelEdit(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    ICore* core = ResourceManager::Get().GetCore();
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    auto* pod = player ? queryExtension<IPlayerObjectData>(player) : nullptr;
+    if (pod) {
+        pod->endEditing();
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+// Sound & Audio extended bindings
+static int Lua_GetPlayerLastPlayedSound(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    ICore* core = ResourceManager::Get().GetCore();
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    lua_pushinteger(L, player ? static_cast<lua_Integer>(player->lastPlayedSound()) : -1);
+    return 1;
+}
+
+static int Lua_GetPlayerLastPlayedAudio(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    ICore* core = ResourceManager::Get().GetCore();
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    if (player) {
+        StringView url = player->lastPlayedAudio();
+        lua_pushlstring(L, url.data(), url.length());
+    } else {
+        lua_pushstring(L, "");
+    }
+    return 1;
+}
+
+static int Lua_PlayerPlaySoundForAll(lua_State* L) {
+    uint32_t sound = static_cast<uint32_t>(luaL_checkinteger(L, 1));
+    float x = static_cast<float>(luaL_optnumber(L, 2, 0.0));
+    float y = static_cast<float>(luaL_optnumber(L, 3, 0.0));
+    float z = static_cast<float>(luaL_optnumber(L, 4, 0.0));
+    ICore* core = ResourceManager::Get().GetCore();
+    if (!core) return 0;
+    for (IPlayer* player : core->getPlayers().entries()) {
+        if (player) {
+            player->playSound(sound, Vector3(x, y, z));
+        }
+    }
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+static int Lua_PlayAudioStreamForAll(lua_State* L) {
+    const char* url = luaL_checkstring(L, 1);
+    float x = static_cast<float>(luaL_optnumber(L, 2, 0.0));
+    float y = static_cast<float>(luaL_optnumber(L, 3, 0.0));
+    float z = static_cast<float>(luaL_optnumber(L, 4, 0.0));
+    float distance = static_cast<float>(luaL_optnumber(L, 5, 50.0));
+    bool usePos = lua_toboolean(L, 6) != 0;
+    ICore* core = ResourceManager::Get().GetCore();
+    if (!core) return 0;
+    for (IPlayer* player : core->getPlayers().entries()) {
+        if (player) {
+            player->playAudio(StringView(url), usePos, Vector3(x, y, z), distance);
+        }
+    }
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+static int Lua_StopAudioStreamForAll(lua_State* L) {
+    ICore* core = ResourceManager::Get().GetCore();
+    if (!core) return 0;
+    for (IPlayer* player : core->getPlayers().entries()) {
+        if (player) {
+            player->stopAudio();
+        }
+    }
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+// Vehicle extended bindings
+static int Lua_AddStaticVehicle(lua_State* L) {
+    int modelId = static_cast<int>(luaL_checkinteger(L, 1));
+    float x = static_cast<float>(luaL_checknumber(L, 2));
+    float y = static_cast<float>(luaL_checknumber(L, 3));
+    float z = static_cast<float>(luaL_checknumber(L, 4));
+    float angle = static_cast<float>(luaL_checknumber(L, 5));
+    int colour1 = static_cast<int>(luaL_optinteger(L, 6, -1));
+    int colour2 = static_cast<int>(luaL_optinteger(L, 7, -1));
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IVehiclesComponent* vehicles = components ? components->queryComponent<IVehiclesComponent>() : nullptr;
+    IVehicle* veh = vehicles ? vehicles->create(true, modelId, Vector3(x, y, z), angle, colour1, colour2, Seconds(-1), false) : nullptr;
+    lua_pushinteger(L, veh ? veh->getID() : INVALID_VEHICLE_ID);
+    return 1;
+}
+
+static int Lua_AddStaticVehicleEx(lua_State* L) {
+    int modelId = static_cast<int>(luaL_checkinteger(L, 1));
+    float x = static_cast<float>(luaL_checknumber(L, 2));
+    float y = static_cast<float>(luaL_checknumber(L, 3));
+    float z = static_cast<float>(luaL_checknumber(L, 4));
+    float angle = static_cast<float>(luaL_checknumber(L, 5));
+    int colour1 = static_cast<int>(luaL_optinteger(L, 6, -1));
+    int colour2 = static_cast<int>(luaL_optinteger(L, 7, -1));
+    int respawnDelay = static_cast<int>(luaL_optinteger(L, 8, -1));
+    bool addSiren = lua_toboolean(L, 9) != 0;
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IVehiclesComponent* vehicles = components ? components->queryComponent<IVehiclesComponent>() : nullptr;
+    IVehicle* veh = vehicles ? vehicles->create(true, modelId, Vector3(x, y, z), angle, colour1, colour2, Seconds(respawnDelay), addSiren) : nullptr;
+    lua_pushinteger(L, veh ? veh->getID() : INVALID_VEHICLE_ID);
+    return 1;
+}
+
+static int Lua_IsValidVehicle(lua_State* L) {
+    int vehicleId = static_cast<int>(luaL_checkinteger(L, 1));
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IVehiclesComponent* vehicles = components ? components->queryComponent<IVehiclesComponent>() : nullptr;
+    lua_pushboolean(L, vehicles && vehicles->get(vehicleId) != nullptr);
+    return 1;
+}
+
+static int Lua_GetVehicleModel(lua_State* L) {
+    int vehicleId = static_cast<int>(luaL_checkinteger(L, 1));
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IVehiclesComponent* vehicles = components ? components->queryComponent<IVehiclesComponent>() : nullptr;
+    IVehicle* veh = vehicles ? vehicles->get(vehicleId) : nullptr;
+    lua_pushinteger(L, veh ? veh->getModel() : 0);
+    return 1;
+}
+
+static int Lua_GetVehicleRotationQuat(lua_State* L) {
+    int vehicleId = static_cast<int>(luaL_checkinteger(L, 1));
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IVehiclesComponent* vehicles = components ? components->queryComponent<IVehiclesComponent>() : nullptr;
+    IVehicle* veh = vehicles ? vehicles->get(vehicleId) : nullptr;
+    if (veh) {
+        GTAQuat q = veh->getRotation();
+        lua_pushnumber(L, q.q.w);
+        lua_pushnumber(L, q.q.x);
+        lua_pushnumber(L, q.q.y);
+        lua_pushnumber(L, q.q.z);
+        return 4;
+    }
+    return 0;
+}
+
+static int Lua_SetVehicleParamsForPlayer(lua_State* L) {
+    int vehicleId = static_cast<int>(luaL_checkinteger(L, 1));
+    int playerId = static_cast<int>(luaL_checkinteger(L, 2));
+    int objective = static_cast<int>(luaL_checkinteger(L, 3));
+    int doorsLocked = static_cast<int>(luaL_checkinteger(L, 4));
+    ICore* core = ResourceManager::Get().GetCore();
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IVehiclesComponent* vehicles = components ? components->queryComponent<IVehiclesComponent>() : nullptr;
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    IVehicle* veh = vehicles ? vehicles->get(vehicleId) : nullptr;
+    if (veh && player) {
+        VehicleParams params = veh->getParams();
+        params.objective = static_cast<int8_t>(objective);
+        params.doors = static_cast<int8_t>(doorsLocked);
+        veh->setParamsForPlayer(*player, params);
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_GetVehicleDamageStatus(lua_State* L) {
+    int vehicleId = static_cast<int>(luaL_checkinteger(L, 1));
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IVehiclesComponent* vehicles = components ? components->queryComponent<IVehiclesComponent>() : nullptr;
+    IVehicle* veh = vehicles ? vehicles->get(vehicleId) : nullptr;
+    if (veh) {
+        int panels = 0, doors = 0, lights = 0, tires = 0;
+        veh->getDamageStatus(panels, doors, lights, tires);
+        lua_pushinteger(L, panels);
+        lua_pushinteger(L, doors);
+        lua_pushinteger(L, lights);
+        lua_pushinteger(L, tires);
+        return 4;
+    }
+    return 0;
+}
+
+static int Lua_UpdateVehicleDamageStatus(lua_State* L) {
+    int vehicleId = static_cast<int>(luaL_checkinteger(L, 1));
+    int panels = static_cast<int>(luaL_checkinteger(L, 2));
+    int doors = static_cast<int>(luaL_checkinteger(L, 3));
+    int lights = static_cast<int>(luaL_checkinteger(L, 4));
+    int tires = static_cast<int>(luaL_checkinteger(L, 5));
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IVehiclesComponent* vehicles = components ? components->queryComponent<IVehiclesComponent>() : nullptr;
+    IVehicle* veh = vehicles ? vehicles->get(vehicleId) : nullptr;
+    if (veh) {
+        veh->setDamageStatus(panels, doors, static_cast<uint8_t>(lights), static_cast<uint8_t>(tires));
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_SetVehicleAngularVelocity(lua_State* L) {
+    int vehicleId = static_cast<int>(luaL_checkinteger(L, 1));
+    float x = static_cast<float>(luaL_checknumber(L, 2));
+    float y = static_cast<float>(luaL_checknumber(L, 3));
+    float z = static_cast<float>(luaL_checknumber(L, 4));
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IVehiclesComponent* vehicles = components ? components->queryComponent<IVehiclesComponent>() : nullptr;
+    IVehicle* veh = vehicles ? vehicles->get(vehicleId) : nullptr;
+    if (veh) {
+        veh->setAngularVelocity(Vector3(x, y, z));
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_LinkVehicleToInterior(lua_State* L) {
+    int vehicleId = static_cast<int>(luaL_checkinteger(L, 1));
+    int interiorId = static_cast<int>(luaL_checkinteger(L, 2));
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IVehiclesComponent* vehicles = components ? components->queryComponent<IVehiclesComponent>() : nullptr;
+    IVehicle* veh = vehicles ? vehicles->get(vehicleId) : nullptr;
+    if (veh) {
+        veh->setInterior(interiorId);
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_SetVehicleParamsCarDoors(lua_State* L) {
+    int vehicleId = static_cast<int>(luaL_checkinteger(L, 1));
+    int driver = static_cast<int>(luaL_checkinteger(L, 2));
+    int passenger = static_cast<int>(luaL_checkinteger(L, 3));
+    int backleft = static_cast<int>(luaL_checkinteger(L, 4));
+    int backright = static_cast<int>(luaL_checkinteger(L, 5));
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IVehiclesComponent* vehicles = components ? components->queryComponent<IVehiclesComponent>() : nullptr;
+    IVehicle* veh = vehicles ? vehicles->get(vehicleId) : nullptr;
+    if (veh) {
+        VehicleParams params = veh->getParams();
+        params.doorDriver = static_cast<int8_t>(driver);
+        params.doorPassenger = static_cast<int8_t>(passenger);
+        params.doorBackLeft = static_cast<int8_t>(backleft);
+        params.doorBackRight = static_cast<int8_t>(backright);
+        veh->setParams(params);
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_GetVehicleParamsCarDoors(lua_State* L) {
+    int vehicleId = static_cast<int>(luaL_checkinteger(L, 1));
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IVehiclesComponent* vehicles = components ? components->queryComponent<IVehiclesComponent>() : nullptr;
+    IVehicle* veh = vehicles ? vehicles->get(vehicleId) : nullptr;
+    if (veh) {
+        const VehicleParams& params = veh->getParams();
+        lua_pushinteger(L, params.doorDriver);
+        lua_pushinteger(L, params.doorPassenger);
+        lua_pushinteger(L, params.doorBackLeft);
+        lua_pushinteger(L, params.doorBackRight);
+        return 4;
+    }
+    return 0;
+}
+
+static int Lua_SetVehicleParamsCarWindows(lua_State* L) {
+    int vehicleId = static_cast<int>(luaL_checkinteger(L, 1));
+    int driver = static_cast<int>(luaL_checkinteger(L, 2));
+    int passenger = static_cast<int>(luaL_checkinteger(L, 3));
+    int backleft = static_cast<int>(luaL_checkinteger(L, 4));
+    int backright = static_cast<int>(luaL_checkinteger(L, 5));
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IVehiclesComponent* vehicles = components ? components->queryComponent<IVehiclesComponent>() : nullptr;
+    IVehicle* veh = vehicles ? vehicles->get(vehicleId) : nullptr;
+    if (veh) {
+        VehicleParams params = veh->getParams();
+        params.windowDriver = static_cast<int8_t>(driver);
+        params.windowPassenger = static_cast<int8_t>(passenger);
+        params.windowBackLeft = static_cast<int8_t>(backleft);
+        params.windowBackRight = static_cast<int8_t>(backright);
+        veh->setParams(params);
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_GetVehicleParamsCarWindows(lua_State* L) {
+    int vehicleId = static_cast<int>(luaL_checkinteger(L, 1));
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IVehiclesComponent* vehicles = components ? components->queryComponent<IVehiclesComponent>() : nullptr;
+    IVehicle* veh = vehicles ? vehicles->get(vehicleId) : nullptr;
+    if (veh) {
+        const VehicleParams& params = veh->getParams();
+        lua_pushinteger(L, params.windowDriver);
+        lua_pushinteger(L, params.windowPassenger);
+        lua_pushinteger(L, params.windowBackLeft);
+        lua_pushinteger(L, params.windowBackRight);
+        return 4;
+    }
+    return 0;
+}
+
+static int Lua_GetVehicleParamsSirenState(lua_State* L) {
+    int vehicleId = static_cast<int>(luaL_checkinteger(L, 1));
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IVehiclesComponent* vehicles = components ? components->queryComponent<IVehiclesComponent>() : nullptr;
+    IVehicle* veh = vehicles ? vehicles->get(vehicleId) : nullptr;
+    lua_pushinteger(L, veh ? static_cast<int>(veh->getParams().siren) : -1);
+    return 1;
+}
+
+static int Lua_GetVehiclePoolSize(lua_State* L) {
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IVehiclesComponent* vehicles = components ? components->queryComponent<IVehiclesComponent>() : nullptr;
+    int maxId = 0;
+    if (vehicles) {
+        for (IVehicle* v : vehicles->entries()) {
+            if (v && v->getID() > maxId) {
+                maxId = v->getID();
+            }
+        }
+    }
+    lua_pushinteger(L, maxId);
+    return 1;
+}
+
+// Object extended bindings
+static int Lua_IsValidObject(lua_State* L) {
+    int objectId = static_cast<int>(luaL_checkinteger(L, 1));
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IObjectsComponent* objects = components ? components->queryComponent<IObjectsComponent>() : nullptr;
+    lua_pushboolean(L, objects && objects->get(objectId) != nullptr);
+    return 1;
+}
+
+static int Lua_IsValidPlayerObject(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    int objectId = static_cast<int>(luaL_checkinteger(L, 2));
+    ICore* core = ResourceManager::Get().GetCore();
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    auto* pod = player ? queryExtension<IPlayerObjectData>(player) : nullptr;
+    lua_pushboolean(L, pod && pod->get(objectId) != nullptr);
+    return 1;
+}
+
+static int Lua_SetObjectMaterial(lua_State* L) {
+    int objectId = static_cast<int>(luaL_checkinteger(L, 1));
+    uint32_t materialIndex = static_cast<uint32_t>(luaL_checkinteger(L, 2));
+    int modelId = static_cast<int>(luaL_checkinteger(L, 3));
+    const char* txdName = luaL_checkstring(L, 4);
+    const char* textureName = luaL_checkstring(L, 5);
+    uint32_t materialColour = static_cast<uint32_t>(luaL_optinteger(L, 6, 0));
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IObjectsComponent* objects = components ? components->queryComponent<IObjectsComponent>() : nullptr;
+    IObject* obj = objects ? objects->get(objectId) : nullptr;
+    if (obj) {
+        obj->setMaterial(materialIndex, modelId, StringView(txdName), StringView(textureName), Colour::FromARGB(materialColour));
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_SetObjectMaterialText(lua_State* L) {
+    int objectId = static_cast<int>(luaL_checkinteger(L, 1));
+    const char* text = luaL_checkstring(L, 2);
+    uint32_t materialIndex = static_cast<uint32_t>(luaL_optinteger(L, 3, 0));
+    int materialSize = static_cast<int>(luaL_optinteger(L, 4, ObjectMaterialSize_256x128));
+    const char* fontFace = luaL_optstring(L, 5, "Arial");
+    int fontSize = static_cast<int>(luaL_optinteger(L, 6, 24));
+    bool bold = lua_isnone(L, 7) ? true : (lua_toboolean(L, 7) != 0);
+    uint32_t fontColour = static_cast<uint32_t>(luaL_optinteger(L, 8, 0xFFFFFFFF));
+    uint32_t backColour = static_cast<uint32_t>(luaL_optinteger(L, 9, 0));
+    int textAlign = static_cast<int>(luaL_optinteger(L, 10, ObjectMaterialTextAlign_Left));
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IObjectsComponent* objects = components ? components->queryComponent<IObjectsComponent>() : nullptr;
+    IObject* obj = objects ? objects->get(objectId) : nullptr;
+    if (obj) {
+        obj->setMaterialText(materialIndex, StringView(text), static_cast<ObjectMaterialSize>(materialSize),
+            StringView(fontFace), fontSize, bold, Colour::FromARGB(fontColour), Colour::FromARGB(backColour),
+            static_cast<ObjectMaterialTextAlign>(textAlign));
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_SetPlayerObjectMaterial(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    int objectId = static_cast<int>(luaL_checkinteger(L, 2));
+    uint32_t materialIndex = static_cast<uint32_t>(luaL_checkinteger(L, 3));
+    int modelId = static_cast<int>(luaL_checkinteger(L, 4));
+    const char* txdName = luaL_checkstring(L, 5);
+    const char* textureName = luaL_checkstring(L, 6);
+    uint32_t materialColour = static_cast<uint32_t>(luaL_optinteger(L, 7, 0));
+    ICore* core = ResourceManager::Get().GetCore();
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    auto* pod = player ? queryExtension<IPlayerObjectData>(player) : nullptr;
+    IPlayerObject* obj = pod ? pod->get(objectId) : nullptr;
+    if (obj) {
+        obj->setMaterial(materialIndex, modelId, StringView(txdName), StringView(textureName), Colour::FromARGB(materialColour));
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_SetPlayerObjectMaterialText(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    int objectId = static_cast<int>(luaL_checkinteger(L, 2));
+    const char* text = luaL_checkstring(L, 3);
+    uint32_t materialIndex = static_cast<uint32_t>(luaL_optinteger(L, 4, 0));
+    int materialSize = static_cast<int>(luaL_optinteger(L, 5, ObjectMaterialSize_256x128));
+    const char* fontFace = luaL_optstring(L, 6, "Arial");
+    int fontSize = static_cast<int>(luaL_optinteger(L, 7, 24));
+    bool bold = lua_isnone(L, 8) ? true : (lua_toboolean(L, 8) != 0);
+    uint32_t fontColour = static_cast<uint32_t>(luaL_optinteger(L, 9, 0xFFFFFFFF));
+    uint32_t backColour = static_cast<uint32_t>(luaL_optinteger(L, 10, 0));
+    int textAlign = static_cast<int>(luaL_optinteger(L, 11, ObjectMaterialTextAlign_Left));
+    ICore* core = ResourceManager::Get().GetCore();
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    auto* pod = player ? queryExtension<IPlayerObjectData>(player) : nullptr;
+    IPlayerObject* obj = pod ? pod->get(objectId) : nullptr;
+    if (obj) {
+        obj->setMaterialText(materialIndex, StringView(text), static_cast<ObjectMaterialSize>(materialSize),
+            StringView(fontFace), fontSize, bold, Colour::FromARGB(fontColour), Colour::FromARGB(backColour),
+            static_cast<ObjectMaterialTextAlign>(textAlign));
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_AttachObjectToObject(lua_State* L) {
+    int objectId = static_cast<int>(luaL_checkinteger(L, 1));
+    int attachToId = static_cast<int>(luaL_checkinteger(L, 2));
+    float ox = static_cast<float>(luaL_checknumber(L, 3));
+    float oy = static_cast<float>(luaL_checknumber(L, 4));
+    float oz = static_cast<float>(luaL_checknumber(L, 5));
+    float rx = static_cast<float>(luaL_checknumber(L, 6));
+    float ry = static_cast<float>(luaL_checknumber(L, 7));
+    float rz = static_cast<float>(luaL_checknumber(L, 8));
+    bool syncRotation = lua_isnone(L, 9) ? true : (lua_toboolean(L, 9) != 0);
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IObjectsComponent* objects = components ? components->queryComponent<IObjectsComponent>() : nullptr;
+    IObject* obj = objects ? objects->get(objectId) : nullptr;
+    IObject* target = objects ? objects->get(attachToId) : nullptr;
+    if (obj && target) {
+        obj->attachToObject(*target, Vector3(ox, oy, oz), Vector3(rx, ry, rz), syncRotation);
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_AttachPlayerObjectToVehicle(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    int objectId = static_cast<int>(luaL_checkinteger(L, 2));
+    int vehicleId = static_cast<int>(luaL_checkinteger(L, 3));
+    float ox = static_cast<float>(luaL_checknumber(L, 4));
+    float oy = static_cast<float>(luaL_checknumber(L, 5));
+    float oz = static_cast<float>(luaL_checknumber(L, 6));
+    float rx = static_cast<float>(luaL_checknumber(L, 7));
+    float ry = static_cast<float>(luaL_checknumber(L, 8));
+    float rz = static_cast<float>(luaL_checknumber(L, 9));
+    ICore* core = ResourceManager::Get().GetCore();
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IVehiclesComponent* vehicles = components ? components->queryComponent<IVehiclesComponent>() : nullptr;
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    auto* pod = player ? queryExtension<IPlayerObjectData>(player) : nullptr;
+    IPlayerObject* obj = pod ? pod->get(objectId) : nullptr;
+    IVehicle* veh = vehicles ? vehicles->get(vehicleId) : nullptr;
+    if (obj && veh) {
+        obj->attachToVehicle(*veh, Vector3(ox, oy, oz), Vector3(rx, ry, rz));
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_AttachPlayerObjectToPlayer(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    int objectId = static_cast<int>(luaL_checkinteger(L, 2));
+    int attachPlayerId = static_cast<int>(luaL_checkinteger(L, 3));
+    float ox = static_cast<float>(luaL_checknumber(L, 4));
+    float oy = static_cast<float>(luaL_checknumber(L, 5));
+    float oz = static_cast<float>(luaL_checknumber(L, 6));
+    float rx = static_cast<float>(luaL_checknumber(L, 7));
+    float ry = static_cast<float>(luaL_checknumber(L, 8));
+    float rz = static_cast<float>(luaL_checknumber(L, 9));
+    ICore* core = ResourceManager::Get().GetCore();
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    IPlayer* target = core ? core->getPlayers().get(attachPlayerId) : nullptr;
+    auto* pod = player ? queryExtension<IPlayerObjectData>(player) : nullptr;
+    IPlayerObject* obj = pod ? pod->get(objectId) : nullptr;
+    if (obj && target) {
+        obj->attachToPlayer(*target, Vector3(ox, oy, oz), Vector3(rx, ry, rz));
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_SetObjectsDefaultCameraCol(lua_State* L) {
+    bool disable = lua_toboolean(L, 1) != 0;
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IObjectsComponent* objects = components ? components->queryComponent<IObjectsComponent>() : nullptr;
+    if (objects) {
+        objects->setDefaultCameraCollision(!disable);
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_SetObjectNoCameraCol(lua_State* L) {
+    int objectId = static_cast<int>(luaL_checkinteger(L, 1));
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IObjectsComponent* objects = components ? components->queryComponent<IObjectsComponent>() : nullptr;
+    IObject* obj = objects ? objects->get(objectId) : nullptr;
+    if (obj) {
+        obj->setCameraCollision(false);
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_SetPlayerObjectNoCameraCol(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    int objectId = static_cast<int>(luaL_checkinteger(L, 2));
+    ICore* core = ResourceManager::Get().GetCore();
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    auto* pod = player ? queryExtension<IPlayerObjectData>(player) : nullptr;
+    IPlayerObject* obj = pod ? pod->get(objectId) : nullptr;
+    if (obj) {
+        obj->setCameraCollision(false);
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+// Checkpoints extended bindings
+static int Lua_IsPlayerInCheckpoint(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    ICore* core = ResourceManager::Get().GetCore();
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    auto* cpData = player ? queryExtension<IPlayerCheckpointData>(player) : nullptr;
+    lua_pushboolean(L, cpData && cpData->getCheckpoint().isPlayerInside());
+    return 1;
+}
+
+static int Lua_IsPlayerInRaceCheckpoint(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    ICore* core = ResourceManager::Get().GetCore();
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    auto* cpData = player ? queryExtension<IPlayerCheckpointData>(player) : nullptr;
+    lua_pushboolean(L, cpData && cpData->getRaceCheckpoint().isPlayerInside());
+    return 1;
+}
+
+// Pickups extended bindings
+static int Lua_IsValidPickup(lua_State* L) {
+    int pickupId = static_cast<int>(luaL_checkinteger(L, 1));
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IPickupsComponent* pickups = components ? components->queryComponent<IPickupsComponent>() : nullptr;
+    lua_pushboolean(L, pickups && pickups->get(pickupId) != nullptr);
+    return 1;
+}
+
+static int Lua_GetPickupPos(lua_State* L) {
+    int pickupId = static_cast<int>(luaL_checkinteger(L, 1));
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IPickupsComponent* pickups = components ? components->queryComponent<IPickupsComponent>() : nullptr;
+    IPickup* pickup = pickups ? pickups->get(pickupId) : nullptr;
+    if (pickup) {
+        Vector3 pos = pickup->getPosition();
+        lua_pushnumber(L, pos.x);
+        lua_pushnumber(L, pos.y);
+        lua_pushnumber(L, pos.z);
+        return 3;
+    }
+    return 0;
+}
+
+static int Lua_SetPickupPos(lua_State* L) {
+    int pickupId = static_cast<int>(luaL_checkinteger(L, 1));
+    float x = static_cast<float>(luaL_checknumber(L, 2));
+    float y = static_cast<float>(luaL_checknumber(L, 3));
+    float z = static_cast<float>(luaL_checknumber(L, 4));
+    bool update = lua_isnone(L, 5) ? true : (lua_toboolean(L, 5) != 0);
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IPickupsComponent* pickups = components ? components->queryComponent<IPickupsComponent>() : nullptr;
+    IPickup* pickup = pickups ? pickups->get(pickupId) : nullptr;
+    if (pickup) {
+        if (update) {
+            pickup->setPosition(Vector3(x, y, z));
+        } else {
+            pickup->setPositionNoUpdate(Vector3(x, y, z));
+        }
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_SetPickupModel(lua_State* L) {
+    int pickupId = static_cast<int>(luaL_checkinteger(L, 1));
+    int model = static_cast<int>(luaL_checkinteger(L, 2));
+    bool update = lua_isnone(L, 3) ? true : (lua_toboolean(L, 3) != 0);
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IPickupsComponent* pickups = components ? components->queryComponent<IPickupsComponent>() : nullptr;
+    IPickup* pickup = pickups ? pickups->get(pickupId) : nullptr;
+    if (pickup) {
+        pickup->setModel(model, update);
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_SetPickupVirtualWorld(lua_State* L) {
+    int pickupId = static_cast<int>(luaL_checkinteger(L, 1));
+    int vw = static_cast<int>(luaL_checkinteger(L, 2));
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IPickupsComponent* pickups = components ? components->queryComponent<IPickupsComponent>() : nullptr;
+    IPickup* pickup = pickups ? pickups->get(pickupId) : nullptr;
+    if (pickup) {
+        pickup->setVirtualWorld(vw);
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_ShowPickupForPlayer(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    int pickupId = static_cast<int>(luaL_checkinteger(L, 2));
+    ICore* core = ResourceManager::Get().GetCore();
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IPickupsComponent* pickups = components ? components->queryComponent<IPickupsComponent>() : nullptr;
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    IPickup* pickup = pickups ? pickups->get(pickupId) : nullptr;
+    if (player && pickup) {
+        pickup->setPickupHiddenForPlayer(*player, false);
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_HidePickupForPlayer(lua_State* L) {
+    int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+    int pickupId = static_cast<int>(luaL_checkinteger(L, 2));
+    ICore* core = ResourceManager::Get().GetCore();
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IPickupsComponent* pickups = components ? components->queryComponent<IPickupsComponent>() : nullptr;
+    IPlayer* player = core ? core->getPlayers().get(playerId) : nullptr;
+    IPickup* pickup = pickups ? pickups->get(pickupId) : nullptr;
+    if (player && pickup) {
+        pickup->setPickupHiddenForPlayer(*player, true);
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+// Actors extended bindings
+static int Lua_IsValidActor(lua_State* L) {
+    int actorId = static_cast<int>(luaL_checkinteger(L, 1));
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IActorsComponent* actors = components ? components->queryComponent<IActorsComponent>() : nullptr;
+    lua_pushboolean(L, actors && actors->get(actorId) != nullptr);
+    return 1;
+}
+
+static int Lua_SetActorVirtualWorld(lua_State* L) {
+    int actorId = static_cast<int>(luaL_checkinteger(L, 1));
+    int vw = static_cast<int>(luaL_checkinteger(L, 2));
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IActorsComponent* actors = components ? components->queryComponent<IActorsComponent>() : nullptr;
+    IActor* actor = actors ? actors->get(actorId) : nullptr;
+    if (actor) {
+        actor->setVirtualWorld(vw);
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_GetActorVirtualWorld(lua_State* L) {
+    int actorId = static_cast<int>(luaL_checkinteger(L, 1));
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IActorsComponent* actors = components ? components->queryComponent<IActorsComponent>() : nullptr;
+    IActor* actor = actors ? actors->get(actorId) : nullptr;
+    lua_pushinteger(L, actor ? actor->getVirtualWorld() : 0);
+    return 1;
+}
+
+static int Lua_IsActorStreamedIn(lua_State* L) {
+    int actorId = static_cast<int>(luaL_checkinteger(L, 1));
+    int forPlayerId = static_cast<int>(luaL_checkinteger(L, 2));
+    ICore* core = ResourceManager::Get().GetCore();
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IActorsComponent* actors = components ? components->queryComponent<IActorsComponent>() : nullptr;
+    IActor* actor = actors ? actors->get(actorId) : nullptr;
+    IPlayer* player = core ? core->getPlayers().get(forPlayerId) : nullptr;
+    lua_pushboolean(L, actor && player && actor->isStreamedInForPlayer(*player));
+    return 1;
+}
+
+// Core & Console bindings
+static int Lua_GetTickCount(lua_State* L) {
+    ICore* core = ResourceManager::Get().GetCore();
+    lua_pushinteger(L, core ? static_cast<lua_Integer>(core->getTickCount()) : 0);
+    return 1;
+}
+
+static int Lua_GetServerTickRate(lua_State* L) {
+    ICore* core = ResourceManager::Get().GetCore();
+    lua_pushinteger(L, core ? static_cast<lua_Integer>(core->tickRate()) : 0);
+    return 1;
+}
+
+static int Lua_GetMaxPlayers(lua_State* L) {
+    ICore* core = ResourceManager::Get().GetCore();
+    int* maxPlayers = core ? core->getConfig().getInt("max_players") : nullptr;
+    lua_pushinteger(L, maxPlayers ? *maxPlayers : 0);
+    return 1;
+}
+
+static int Lua_GetPlayerPoolSize(lua_State* L) {
+    ICore* core = ResourceManager::Get().GetCore();
+    int maxId = -1;
+    if (core) {
+        for (IPlayer* p : core->getPlayers().entries()) {
+            if (p && p->getID() > maxId) {
+                maxId = p->getID();
+            }
+        }
+    }
+    lua_pushinteger(L, maxId);
+    return 1;
+}
+
+static int Lua_SetGameModeText(lua_State* L) {
+    const char* text = luaL_checkstring(L, 1);
+    ICore* core = ResourceManager::Get().GetCore();
+    if (core) {
+        core->setData(SettableCoreDataType::ModeText, StringView(text));
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_SendRconCommand(lua_State* L) {
+    const char* command = luaL_checkstring(L, 1);
+    IComponentList* components = ResourceManager::Get().GetComponents();
+    IConsoleComponent* console = components ? components->queryComponent<IConsoleComponent>() : nullptr;
+    if (console) {
+        console->send(StringView(command));
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_BlockIpAddress(lua_State* L) {
+    const char* ip = luaL_checkstring(L, 1);
+    ICore* core = ResourceManager::Get().GetCore();
+    if (core) {
+        core->getConfig().addBan(BanEntry(StringView(ip)));
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_UnBlockIpAddress(lua_State* L) {
+    const char* ip = luaL_checkstring(L, 1);
+    ICore* core = ResourceManager::Get().GetCore();
+    if (core) {
+        core->getConfig().removeBan(BanEntry(StringView(ip)));
+        lua_pushboolean(L, true);
+    } else {
+        lua_pushboolean(L, false);
+    }
+    return 1;
+}
+
+static int Lua_GetConsoleVarAsString(lua_State* L) {
+    const char* varName = luaL_checkstring(L, 1);
+    ICore* core = ResourceManager::Get().GetCore();
+    if (core) {
+        StringView val = core->getConfig().getString(StringView(varName));
+        lua_pushlstring(L, val.data(), val.length());
+    } else {
+        lua_pushstring(L, "");
+    }
+    return 1;
+}
+
+static int Lua_GetConsoleVarAsInt(lua_State* L) {
+    const char* varName = luaL_checkstring(L, 1);
+    ICore* core = ResourceManager::Get().GetCore();
+    int* val = core ? core->getConfig().getInt(StringView(varName)) : nullptr;
+    lua_pushinteger(L, val ? *val : 0);
+    return 1;
+}
+
+static int Lua_GetConsoleVarAsBool(lua_State* L) {
+    const char* varName = luaL_checkstring(L, 1);
+    ICore* core = ResourceManager::Get().GetCore();
+    bool* val = core ? core->getConfig().getBool(StringView(varName)) : nullptr;
+    lua_pushboolean(L, val && *val);
+    return 1;
+}
+
+// ============================================================================
 // Registration Entry Point
 // ============================================================================
 
@@ -4364,6 +5519,126 @@ void RegisterBindings(lua_State* L, Resource* resource) {
     lua_register(L, "BanEx", Lua_BanEx);
     lua_register(L, "GetPlayerIp", Lua_GetPlayerIp);
     lua_register(L, "GetPlayerSerial", Lua_GetPlayerSerial);
+    lua_register(L, "IsPlayerConnected", Lua_IsPlayerConnected);
+    lua_register(L, "IsPlayerNPC", Lua_IsPlayerNPC);
+    lua_register(L, "IsPlayerAdmin", Lua_IsPlayerAdmin);
+    lua_register(L, "GetPlayerVersion", Lua_GetPlayerVersion);
+    lua_register(L, "SetPlayerChatBubble", Lua_SetPlayerChatBubble);
+    lua_register(L, "TogglePlayerClock", Lua_TogglePlayerClock);
+    lua_register(L, "SetPlayerWorldBounds", Lua_SetPlayerWorldBounds);
+    lua_register(L, "SetPlayerShopName", Lua_SetPlayerShopName);
+    lua_register(L, "GetPlayerTargetPlayer", Lua_GetPlayerTargetPlayer);
+    lua_register(L, "GetPlayerTargetActor", Lua_GetPlayerTargetActor);
+    lua_register(L, "GetPlayerCameraFrontVector", Lua_GetPlayerCameraFrontVector);
+    lua_register(L, "GetPlayerCameraMode", Lua_GetPlayerCameraMode);
+    lua_register(L, "GetPlayerCameraAspectRatio", Lua_GetPlayerCameraAspectRatio);
+    lua_register(L, "GetPlayerCameraZoom", Lua_GetPlayerCameraZoom);
+    lua_register(L, "AttachCameraToObject", Lua_AttachCameraToObject);
+    lua_register(L, "AttachCameraToPlayerObject", Lua_AttachCameraToPlayerObject);
+    lua_register(L, "GetPlayerAnimationIndex", Lua_GetPlayerAnimationIndex);
+    lua_register(L, "GetAnimationName", Lua_GetAnimationName);
+    lua_register(L, "SelectTextDraw", Lua_SelectTextDraw);
+    lua_register(L, "CancelSelectTextDraw", Lua_CancelSelectTextDraw);
+    lua_register(L, "SelectObject", Lua_SelectObject);
+    lua_register(L, "EditObject", Lua_EditObject);
+    lua_register(L, "EditPlayerObject", Lua_EditPlayerObject);
+    lua_register(L, "EditAttachedObject", Lua_EditAttachedObject);
+    lua_register(L, "CancelEdit", Lua_CancelEdit);
+
+    // Sound & Audio extended
+    lua_register(L, "GetPlayerLastPlayedSound", Lua_GetPlayerLastPlayedSound);
+    lua_register(L, "GetPlayerLastPlayedAudio", Lua_GetPlayerLastPlayedAudio);
+    lua_register(L, "PlayerPlaySoundForAll", Lua_PlayerPlaySoundForAll);
+    lua_register(L, "PlayAudioStreamForAll", Lua_PlayAudioStreamForAll);
+    lua_register(L, "StopAudioStreamForAll", Lua_StopAudioStreamForAll);
+
+    // Vehicles extended
+    lua_register(L, "AddStaticVehicle", Lua_AddStaticVehicle);
+    lua_register(L, "AddStaticVehicleEx", Lua_AddStaticVehicleEx);
+    lua_register(L, "IsValidVehicle", Lua_IsValidVehicle);
+    lua_register(L, "GetVehicleModel", Lua_GetVehicleModel);
+    lua_register(L, "GetVehicleRotationQuat", Lua_GetVehicleRotationQuat);
+    lua_register(L, "SetVehicleParamsForPlayer", Lua_SetVehicleParamsForPlayer);
+    lua_register(L, "GetVehicleDamageStatus", Lua_GetVehicleDamageStatus);
+    lua_register(L, "UpdateVehicleDamageStatus", Lua_UpdateVehicleDamageStatus);
+    lua_register(L, "SetVehicleAngularVelocity", Lua_SetVehicleAngularVelocity);
+    lua_register(L, "LinkVehicleToInterior", Lua_LinkVehicleToInterior);
+    lua_register(L, "SetVehicleParamsCarDoors", Lua_SetVehicleParamsCarDoors);
+    lua_register(L, "GetVehicleParamsCarDoors", Lua_GetVehicleParamsCarDoors);
+    lua_register(L, "SetVehicleParamsCarWindows", Lua_SetVehicleParamsCarWindows);
+    lua_register(L, "GetVehicleParamsCarWindows", Lua_GetVehicleParamsCarWindows);
+    lua_register(L, "GetVehicleParamsSirenState", Lua_GetVehicleParamsSirenState);
+    lua_register(L, "GetVehiclePoolSize", Lua_GetVehiclePoolSize);
+
+    // Objects extended
+    lua_register(L, "IsValidObject", Lua_IsValidObject);
+    lua_register(L, "IsValidPlayerObject", Lua_IsValidPlayerObject);
+    lua_register(L, "SetObjectMaterial", Lua_SetObjectMaterial);
+    lua_register(L, "SetObjectMaterialText", Lua_SetObjectMaterialText);
+    lua_register(L, "SetPlayerObjectMaterial", Lua_SetPlayerObjectMaterial);
+    lua_register(L, "SetPlayerObjectMaterialText", Lua_SetPlayerObjectMaterialText);
+    lua_register(L, "AttachObjectToObject", Lua_AttachObjectToObject);
+    lua_register(L, "AttachPlayerObjectToVehicle", Lua_AttachPlayerObjectToVehicle);
+    lua_register(L, "AttachPlayerObjectToPlayer", Lua_AttachPlayerObjectToPlayer);
+    lua_register(L, "SetObjectsDefaultCameraCol", Lua_SetObjectsDefaultCameraCol);
+    lua_register(L, "SetObjectNoCameraCol", Lua_SetObjectNoCameraCol);
+    lua_register(L, "SetPlayerObjectNoCameraCol", Lua_SetPlayerObjectNoCameraCol);
+
+    // Checkpoints extended
+    lua_register(L, "IsPlayerInCheckpoint", Lua_IsPlayerInCheckpoint);
+    lua_register(L, "IsPlayerInRaceCheckpoint", Lua_IsPlayerInRaceCheckpoint);
+
+    // Pickups extended
+    lua_register(L, "IsValidPickup", Lua_IsValidPickup);
+    lua_register(L, "GetPickupPos", Lua_GetPickupPos);
+    lua_register(L, "SetPickupPos", Lua_SetPickupPos);
+    lua_register(L, "SetPickupModel", Lua_SetPickupModel);
+    lua_register(L, "SetPickupVirtualWorld", Lua_SetPickupVirtualWorld);
+    lua_register(L, "ShowPickupForPlayer", Lua_ShowPickupForPlayer);
+    lua_register(L, "HidePickupForPlayer", Lua_HidePickupForPlayer);
+
+    // Actors extended
+    lua_register(L, "IsValidActor", Lua_IsValidActor);
+    lua_register(L, "SetActorVirtualWorld", Lua_SetActorVirtualWorld);
+    lua_register(L, "GetActorVirtualWorld", Lua_GetActorVirtualWorld);
+    lua_register(L, "IsActorStreamedIn", Lua_IsActorStreamedIn);
+
+    // Core & Console
+    lua_register(L, "GetTickCount", Lua_GetTickCount);
+    lua_register(L, "GetServerTickRate", Lua_GetServerTickRate);
+    lua_register(L, "GetMaxPlayers", Lua_GetMaxPlayers);
+    lua_register(L, "GetPlayerPoolSize", Lua_GetPlayerPoolSize);
+    lua_register(L, "SetGameModeText", Lua_SetGameModeText);
+    lua_register(L, "SendRconCommand", Lua_SendRconCommand);
+    lua_register(L, "BlockIpAddress", Lua_BlockIpAddress);
+    lua_register(L, "UnBlockIpAddress", Lua_UnBlockIpAddress);
+    lua_register(L, "GetConsoleVarAsString", Lua_GetConsoleVarAsString);
+    lua_register(L, "GetConsoleVarAsInt", Lua_GetConsoleVarAsInt);
+    lua_register(L, "GetConsoleVarAsBool", Lua_GetConsoleVarAsBool);
+
+    // Object Material & Edit constants
+    lua_pushinteger(L, ObjectMaterialSize_32x32); lua_setglobal(L, "OBJECT_MATERIAL_SIZE_32x32");
+    lua_pushinteger(L, ObjectMaterialSize_64x32); lua_setglobal(L, "OBJECT_MATERIAL_SIZE_64x32");
+    lua_pushinteger(L, ObjectMaterialSize_64x64); lua_setglobal(L, "OBJECT_MATERIAL_SIZE_64x64");
+    lua_pushinteger(L, ObjectMaterialSize_128x32); lua_setglobal(L, "OBJECT_MATERIAL_SIZE_128x32");
+    lua_pushinteger(L, ObjectMaterialSize_128x64); lua_setglobal(L, "OBJECT_MATERIAL_SIZE_128x64");
+    lua_pushinteger(L, ObjectMaterialSize_128x128); lua_setglobal(L, "OBJECT_MATERIAL_SIZE_128x128");
+    lua_pushinteger(L, ObjectMaterialSize_256x32); lua_setglobal(L, "OBJECT_MATERIAL_SIZE_256x32");
+    lua_pushinteger(L, ObjectMaterialSize_256x64); lua_setglobal(L, "OBJECT_MATERIAL_SIZE_256x64");
+    lua_pushinteger(L, ObjectMaterialSize_256x128); lua_setglobal(L, "OBJECT_MATERIAL_SIZE_256x128");
+    lua_pushinteger(L, ObjectMaterialSize_256x256); lua_setglobal(L, "OBJECT_MATERIAL_SIZE_256x256");
+    lua_pushinteger(L, ObjectMaterialSize_512x64); lua_setglobal(L, "OBJECT_MATERIAL_SIZE_512x64");
+    lua_pushinteger(L, ObjectMaterialSize_512x128); lua_setglobal(L, "OBJECT_MATERIAL_SIZE_512x128");
+    lua_pushinteger(L, ObjectMaterialSize_512x256); lua_setglobal(L, "OBJECT_MATERIAL_SIZE_512x256");
+    lua_pushinteger(L, ObjectMaterialSize_512x512); lua_setglobal(L, "OBJECT_MATERIAL_SIZE_512x512");
+    lua_pushinteger(L, ObjectMaterialTextAlign_Left); lua_setglobal(L, "OBJECT_MATERIAL_TEXT_ALIGN_LEFT");
+    lua_pushinteger(L, ObjectMaterialTextAlign_Center); lua_setglobal(L, "OBJECT_MATERIAL_TEXT_ALIGN_CENTER");
+    lua_pushinteger(L, ObjectMaterialTextAlign_Right); lua_setglobal(L, "OBJECT_MATERIAL_TEXT_ALIGN_RIGHT");
+    lua_pushinteger(L, ObjectEditResponse_Cancel); lua_setglobal(L, "EDIT_RESPONSE_CANCEL");
+    lua_pushinteger(L, ObjectEditResponse_Final); lua_setglobal(L, "EDIT_RESPONSE_FINAL");
+    lua_pushinteger(L, ObjectEditResponse_Update); lua_setglobal(L, "EDIT_RESPONSE_UPDATE");
+    lua_pushinteger(L, ObjectSelectType_Global); lua_setglobal(L, "SELECT_OBJECT_GLOBAL_OBJECT");
+    lua_pushinteger(L, ObjectSelectType_Player); lua_setglobal(L, "SELECT_OBJECT_PLAYER_OBJECT");
 
     // Variable Type constants
     lua_pushinteger(L, VariableType_None); lua_setglobal(L, "PLAYER_VARTYPE_NONE");

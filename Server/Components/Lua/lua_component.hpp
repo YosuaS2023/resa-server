@@ -35,6 +35,8 @@ class LuaComponent final : public IComponent,
                            public PlayerDamageEventHandler,
                            public PlayerChangeEventHandler,
                            public PlayerClickEventHandler,
+                           public PlayerStreamEventHandler,
+                           public PlayerUpdateEventHandler,
                            public VehicleEventHandler,
                            public PickupEventHandler,
                            public PlayerCheckpointEventHandler,
@@ -107,6 +109,8 @@ public:
             core_->getPlayers().getPlayerDamageDispatcher().addEventHandler(this);
             core_->getPlayers().getPlayerChangeDispatcher().addEventHandler(this);
             core_->getPlayers().getPlayerClickDispatcher().addEventHandler(this);
+            core_->getPlayers().getPlayerStreamDispatcher().addEventHandler(this);
+            core_->getPlayers().getPlayerUpdateDispatcher().addEventHandler(this);
         }
 
         // Auto-start all discovered resources in resources/
@@ -139,6 +143,12 @@ public:
         if (component == actors_) {
             actors_ = nullptr;
         }
+        if (component == objects_) {
+            objects_ = nullptr;
+        }
+        if (component == classes_) {
+            classes_ = nullptr;
+        }
     }
 
     void free() override {
@@ -161,13 +171,22 @@ public:
         if (actors_) {
             actors_->getEventDispatcher().removeEventHandler(this);
         }
+        if (objects_) {
+            objects_->getEventDispatcher().removeEventHandler(this);
+        }
+        if (classes_) {
+            classes_->getEventDispatcher().removeEventHandler(this);
+        }
         if (core_) {
             core_->getPlayers().getPlayerConnectDispatcher().removeEventHandler(this);
             core_->getPlayers().getPlayerSpawnDispatcher().removeEventHandler(this);
             core_->getPlayers().getPlayerTextDispatcher().removeEventHandler(this);
+            core_->getPlayers().getPlayerShotDispatcher().removeEventHandler(this);
             core_->getPlayers().getPlayerDamageDispatcher().removeEventHandler(this);
             core_->getPlayers().getPlayerChangeDispatcher().removeEventHandler(this);
             core_->getPlayers().getPlayerClickDispatcher().removeEventHandler(this);
+            core_->getPlayers().getPlayerStreamDispatcher().removeEventHandler(this);
+            core_->getPlayers().getPlayerUpdateDispatcher().removeEventHandler(this);
         }
         delete this;
     }
@@ -227,6 +246,16 @@ public:
         }
 
         return false;
+    }
+
+    void onRconLoginAttempt(IPlayer& player, StringView password, bool success) override {
+        std::string pass(password.data(), password.length());
+        std::vector<LuaValue> args = {
+            static_cast<int>(player.getID()),
+            pass,
+            success
+        };
+        EventManager::Get().TriggerEvent("rconLoginAttempt", args);
     }
 
     // PlayerConnectEventHandler implementation
@@ -319,6 +348,41 @@ public:
             static_cast<int>(oldState)
         };
         EventManager::Get().TriggerEvent("playerStateChange", args);
+    }
+
+    void onPlayerInteriorChange(IPlayer& player, unsigned newInterior, unsigned oldInterior) override {
+        std::vector<LuaValue> args = {
+            static_cast<int>(player.getID()),
+            static_cast<int>(newInterior),
+            static_cast<int>(oldInterior)
+        };
+        EventManager::Get().TriggerEvent("playerInteriorChange", args);
+    }
+
+    // PlayerStreamEventHandler implementation
+    void onPlayerStreamIn(IPlayer& player, IPlayer& forPlayer) override {
+        std::vector<LuaValue> args = {
+            static_cast<int>(player.getID()),
+            static_cast<int>(forPlayer.getID())
+        };
+        EventManager::Get().TriggerEvent("playerStreamIn", args);
+    }
+
+    void onPlayerStreamOut(IPlayer& player, IPlayer& forPlayer) override {
+        std::vector<LuaValue> args = {
+            static_cast<int>(player.getID()),
+            static_cast<int>(forPlayer.getID())
+        };
+        EventManager::Get().TriggerEvent("playerStreamOut", args);
+    }
+
+    // PlayerUpdateEventHandler implementation
+    bool onPlayerUpdate(IPlayer& player, TimePoint now) override {
+        std::vector<LuaValue> args = {
+            static_cast<int>(player.getID())
+        };
+        EventManager::Get().TriggerEvent("playerUpdate", args);
+        return true;
     }
 
     // PlayerClickEventHandler implementation
@@ -483,6 +547,65 @@ public:
         EventManager::Get().TriggerEvent("enterExitModShop", args);
     }
 
+    void onVehicleStreamIn(IVehicle& vehicle, IPlayer& player) override {
+        std::vector<LuaValue> args = {
+            static_cast<int>(vehicle.getID()),
+            static_cast<int>(player.getID())
+        };
+        EventManager::Get().TriggerEvent("vehicleStreamIn", args);
+    }
+
+    void onVehicleStreamOut(IVehicle& vehicle, IPlayer& player) override {
+        std::vector<LuaValue> args = {
+            static_cast<int>(vehicle.getID()),
+            static_cast<int>(player.getID())
+        };
+        EventManager::Get().TriggerEvent("vehicleStreamOut", args);
+    }
+
+    void onVehicleDamageStatusUpdate(IVehicle& vehicle, IPlayer& player) override {
+        std::vector<LuaValue> args = {
+            static_cast<int>(vehicle.getID()),
+            static_cast<int>(player.getID())
+        };
+        EventManager::Get().TriggerEvent("vehicleDamageStatusUpdate", args);
+    }
+
+    bool onUnoccupiedVehicleUpdate(IVehicle& vehicle, IPlayer& player, UnoccupiedVehicleUpdate const updateData) override {
+        std::vector<LuaValue> args = {
+            static_cast<int>(vehicle.getID()),
+            static_cast<int>(player.getID()),
+            static_cast<int>(updateData.seat),
+            static_cast<double>(updateData.position.x),
+            static_cast<double>(updateData.position.y),
+            static_cast<double>(updateData.position.z),
+            static_cast<double>(updateData.velocity.x),
+            static_cast<double>(updateData.velocity.y),
+            static_cast<double>(updateData.velocity.z)
+        };
+        EventManager::Get().TriggerEvent("unoccupiedVehicleUpdate", args);
+        return true;
+    }
+
+    bool onTrailerUpdate(IPlayer& player, IVehicle& trailer) override {
+        std::vector<LuaValue> args = {
+            static_cast<int>(player.getID()),
+            static_cast<int>(trailer.getID())
+        };
+        EventManager::Get().TriggerEvent("trailerUpdate", args);
+        return true;
+    }
+
+    bool onVehicleSirenStateChange(IPlayer& player, IVehicle& vehicle, uint8_t sirenState) override {
+        std::vector<LuaValue> args = {
+            static_cast<int>(player.getID()),
+            static_cast<int>(vehicle.getID()),
+            static_cast<int>(sirenState)
+        };
+        EventManager::Get().TriggerEvent("vehicleSirenStateChange", args);
+        return true;
+    }
+
     // PickupEventHandler implementation
     void onPlayerPickUpPickup(IPlayer& player, IPickup& pickup) override {
         std::vector<LuaValue> args = {
@@ -525,6 +648,22 @@ public:
         EventManager::Get().TriggerEvent("playerGiveDamageActor", args);
     }
 
+    void onActorStreamIn(IActor& actor, IPlayer& forPlayer) override {
+        std::vector<LuaValue> args = {
+            static_cast<int>(actor.getID()),
+            static_cast<int>(forPlayer.getID())
+        };
+        EventManager::Get().TriggerEvent("actorStreamIn", args);
+    }
+
+    void onActorStreamOut(IActor& actor, IPlayer& forPlayer) override {
+        std::vector<LuaValue> args = {
+            static_cast<int>(actor.getID()),
+            static_cast<int>(forPlayer.getID())
+        };
+        EventManager::Get().TriggerEvent("actorStreamOut", args);
+    }
+
     // ObjectEventHandler implementation
     void onMoved(IObject& object) override {
         std::vector<LuaValue> args = { static_cast<int>(object.getID()) };
@@ -537,6 +676,84 @@ public:
             static_cast<int>(object.getID())
         };
         EventManager::Get().TriggerEvent("playerObjectMoved", args);
+    }
+
+    void onObjectSelected(IPlayer& player, IObject& object, int model, Vector3 position) override {
+        std::vector<LuaValue> args = {
+            static_cast<int>(player.getID()),
+            static_cast<int>(ObjectSelectType_Global),
+            static_cast<int>(object.getID()),
+            model,
+            static_cast<double>(position.x),
+            static_cast<double>(position.y),
+            static_cast<double>(position.z)
+        };
+        EventManager::Get().TriggerEvent("playerSelectObject", args);
+    }
+
+    void onPlayerObjectSelected(IPlayer& player, IPlayerObject& object, int model, Vector3 position) override {
+        std::vector<LuaValue> args = {
+            static_cast<int>(player.getID()),
+            static_cast<int>(ObjectSelectType_Player),
+            static_cast<int>(object.getID()),
+            model,
+            static_cast<double>(position.x),
+            static_cast<double>(position.y),
+            static_cast<double>(position.z)
+        };
+        EventManager::Get().TriggerEvent("playerSelectObject", args);
+    }
+
+    void onObjectEdited(IPlayer& player, IObject& object, ObjectEditResponse response, Vector3 offset, Vector3 rotation) override {
+        std::vector<LuaValue> args = {
+            static_cast<int>(player.getID()),
+            false,
+            static_cast<int>(object.getID()),
+            static_cast<int>(response),
+            static_cast<double>(offset.x),
+            static_cast<double>(offset.y),
+            static_cast<double>(offset.z),
+            static_cast<double>(rotation.x),
+            static_cast<double>(rotation.y),
+            static_cast<double>(rotation.z)
+        };
+        EventManager::Get().TriggerEvent("playerEditObject", args);
+    }
+
+    void onPlayerObjectEdited(IPlayer& player, IPlayerObject& object, ObjectEditResponse response, Vector3 offset, Vector3 rotation) override {
+        std::vector<LuaValue> args = {
+            static_cast<int>(player.getID()),
+            true,
+            static_cast<int>(object.getID()),
+            static_cast<int>(response),
+            static_cast<double>(offset.x),
+            static_cast<double>(offset.y),
+            static_cast<double>(offset.z),
+            static_cast<double>(rotation.x),
+            static_cast<double>(rotation.y),
+            static_cast<double>(rotation.z)
+        };
+        EventManager::Get().TriggerEvent("playerEditObject", args);
+    }
+
+    void onPlayerAttachedObjectEdited(IPlayer& player, int index, bool saved, const ObjectAttachmentSlotData& data) override {
+        std::vector<LuaValue> args = {
+            static_cast<int>(player.getID()),
+            saved,
+            index,
+            data.model,
+            data.bone,
+            static_cast<double>(data.offset.x),
+            static_cast<double>(data.offset.y),
+            static_cast<double>(data.offset.z),
+            static_cast<double>(data.rotation.x),
+            static_cast<double>(data.rotation.y),
+            static_cast<double>(data.rotation.z),
+            static_cast<double>(data.scale.x),
+            static_cast<double>(data.scale.y),
+            static_cast<double>(data.scale.z)
+        };
+        EventManager::Get().TriggerEvent("playerEditAttachedObject", args);
     }
 
     // ClassEventHandler implementation
