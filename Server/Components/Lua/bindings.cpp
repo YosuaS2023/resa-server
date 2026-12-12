@@ -4742,7 +4742,7 @@ static int Lua_GetVehiclePoolSize(lua_State* L) {
     IVehiclesComponent* vehicles = components ? components->queryComponent<IVehiclesComponent>() : nullptr;
     int maxId = 0;
     if (vehicles) {
-        for (IVehicle* v : vehicles->entries()) {
+        for (IVehicle* v : *vehicles) {
             if (v && v->getID() > maxId) {
                 maxId = v->getID();
             }
