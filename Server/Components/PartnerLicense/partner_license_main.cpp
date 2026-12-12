@@ -103,8 +103,7 @@ public:
 
 		NetworkBitStream bs;
 		bs.writeUINT8(ID_RESA_PARTNER_LICENSE);
-		bs.writeUINT16(static_cast<uint16_t>(licenseData.rawJson.size()));
-		bs.Write(licenseData.rawJson.data(), static_cast<unsigned int>(licenseData.rawJson.size()));
+		bs.writeDynStr16(licenseData.rawJson);
 
 		player.sendPacket(Span<uint8_t>(bs.GetData(), bs.GetNumberOfBitsUsed()), OrderingChannel_Reliable, false);
 	}
