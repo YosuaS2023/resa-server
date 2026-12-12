@@ -846,13 +846,28 @@ function(_conan_omp_install_package pkg_name pkg_version pkg_options)
     endforeach()
 
     if(pkg_name STREQUAL "openssl")
-        foreach(_include_var IN ITEMS OPENSSL_INCLUDE_DIR OPENSSL_INCLUDE_DIRS OpenSSL_INCLUDE_DIR OpenSSL_INCLUDE_DIRS)
+        foreach(_include_var IN ITEMS OPENSSL_INCLUDE_DIR OPENSSL_INCLUDE_DIRS OpenSSL_INCLUDE_DIR OpenSSL_INCLUDE_DIRS openssl_INCLUDE_DIR openssl_INCLUDE_DIRS)
             if(DEFINED ${_include_var})
                 set(_include_dirs "${${_include_var}}")
                 if(_include_dirs AND NOT _include_dirs MATCHES "-NOTFOUND$")
                     list(APPEND _package_include_dirs ${_include_dirs})
                 endif()
             endif()
+        endforeach()
+        foreach(_build_config IN LISTS _build_configs)
+            string(TOUPPER "${_build_config}" _upper_config)
+            foreach(_include_var IN ITEMS
+                "openssl_INCLUDE_DIRS_${_upper_config}"
+                "openssl_OpenSSL_SSL_INCLUDE_DIRS_${_upper_config}"
+                "openssl_OpenSSL_Crypto_INCLUDE_DIRS_${_upper_config}"
+            )
+                if(DEFINED ${_include_var})
+                    set(_include_dirs "${${_include_var}}")
+                    if(_include_dirs AND NOT _include_dirs MATCHES "-NOTFOUND$")
+                        list(APPEND _package_include_dirs ${_include_dirs})
+                    endif()
+                endif()
+            endforeach()
         endforeach()
     endif()
 

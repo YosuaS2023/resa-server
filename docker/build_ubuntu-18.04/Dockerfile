@@ -12,7 +12,6 @@ RUN \
         python3-pip \
         gcc-8-multilib \
         g++-8-multilib \
-        libssl-dev \
         libstdc++6:i386 \
         libc6:i386 \
     && \

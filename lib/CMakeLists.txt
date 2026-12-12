@@ -30,6 +30,16 @@ if(BUILD_LUA_COMPONENT)
 	set_property(TARGET lua-lib PROPERTY FOLDER "lib")
 endif()
 
+# OpenSSL
+# -------
+if(SHARED_OPENSSL)
+	message("Using shared OpenSSL")
+	conan_omp_add_lib_opt(openssl 3.0.13 "openssl:shared=True")
+else()
+	message("Using static OpenSSL")
+	conan_omp_add_lib(openssl 3.0.13)
+endif()
+
 # MariaDB / MySQL C Connector (for LuaMySQL component)
 # ----------------------------------------------------
 if(BUILD_LUA_MYSQL_COMPONENT)
@@ -43,16 +53,6 @@ endif()
 # JSON
 # ----
 conan_omp_add_lib(nlohmann_json 3.9.1)
-
-# OpenSSL
-# -------
-	if(SHARED_OPENSSL)
-		message("Using shared OpenSSL")
-	conan_omp_add_lib_opt(openssl 3.0.13 "openssl:shared=True")
-else()
-		message("Using static OpenSSL")
-	conan_omp_add_lib(openssl 3.0.13)
-endif()
 
 # ghc-filesystem
 # ----
