@@ -172,7 +172,7 @@ jobs:
           cache-name: cache-conan-modules
         with:
           path: docker/conan2/p
-          key: conan-linux-${{ matrix.arch }}-${{ matrix.ssl }}-${{ hashFiles('CMakeLists.txt', 'lib/CMakeLists.txt', 'SDK/CMakeLists.txt', 'lib/cmake-conan/conan.cmake', 'lib/cmake-conan/conan-omp.cmake') }}
+          key: conan-linux-v2-${{ matrix.arch }}-${{ matrix.ssl }}-${{ hashFiles('CMakeLists.txt', 'lib/CMakeLists.txt', 'SDK/CMakeLists.txt', 'lib/cmake-conan/conan.cmake', 'lib/cmake-conan/conan-omp.cmake') }}
 
       - name: Build
         run: |
@@ -281,7 +281,7 @@ jobs:
           cache-name: cache-conan-modules
         with:
           path: docker/conan2/p
-          key: conan-linux-${{ matrix.arch }}-${{ matrix.ssl }}-${{ hashFiles('CMakeLists.txt', 'lib/CMakeLists.txt', 'SDK/CMakeLists.txt', 'lib/cmake-conan/conan.cmake', 'lib/cmake-conan/conan-omp.cmake') }}
+          key: conan-linux-v2-${{ matrix.arch }}-${{ matrix.ssl }}-${{ hashFiles('CMakeLists.txt', 'lib/CMakeLists.txt', 'SDK/CMakeLists.txt', 'lib/cmake-conan/conan.cmake', 'lib/cmake-conan/conan-omp.cmake') }}
 
       - name: Run ARM build
         uses: pguyot/arm-runner-action@v2.5.2
