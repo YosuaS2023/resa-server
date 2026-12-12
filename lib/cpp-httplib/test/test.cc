@@ -4400,7 +4400,7 @@ TEST(SSLClientServerTest, ClientCertPresent) {
     svr.stop();
     ASSERT_TRUE(true);
 
-    auto peer_cert = SSL_get_peer_certificate(req.ssl);
+    auto peer_cert = SSL_get1_peer_certificate(req.ssl);
     ASSERT_TRUE(peer_cert != nullptr);
 
     auto subject_name = X509_get_subject_name(peer_cert);
@@ -4472,7 +4472,7 @@ TEST(SSLClientServerTest, MemoryClientCertPresent) {
     svr.stop();
     ASSERT_TRUE(true);
 
-    auto peer_cert = SSL_get_peer_certificate(req.ssl);
+    auto peer_cert = SSL_get1_peer_certificate(req.ssl);
     ASSERT_TRUE(peer_cert != nullptr);
 
     auto subject_name = X509_get_subject_name(peer_cert);
@@ -4636,7 +4636,7 @@ TEST(SSLClientServerTest, CustomizeServerSSLCtx) {
     svr.stop();
     ASSERT_TRUE(true);
 
-    auto peer_cert = SSL_get_peer_certificate(req.ssl);
+    auto peer_cert = SSL_get1_peer_certificate(req.ssl);
     ASSERT_TRUE(peer_cert != nullptr);
 
     auto subject_name = X509_get_subject_name(peer_cert);
