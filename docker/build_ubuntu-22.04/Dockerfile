@@ -9,6 +9,7 @@ RUN \
         python3-pip \
         gcc-9-multilib \
         g++-9-multilib \
+        libssl-dev \
         libstdc++-11-dev:i386 \
     && \
     useradd -m user && \

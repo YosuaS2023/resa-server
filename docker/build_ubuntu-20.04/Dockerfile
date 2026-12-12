@@ -12,6 +12,7 @@ RUN \
         python3-pip \
         gcc-9-multilib \
         g++-9-multilib \
+        libssl-dev \
         libstdc++-10-dev:i386 \
     && \
     wget https://cmake.org/files/v3.20/cmake-3.20.6-linux-x86_64.tar.gz  && \
