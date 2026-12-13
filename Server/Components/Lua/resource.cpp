@@ -63,6 +63,7 @@ bool Resource::LoadManifest() {
     meta_.assetFiles.clear();
     meta_.assetCompression.clear();
     meta_.assetCompressionLevel = -1;
+    meta_.models.clear();
     meta_.dependencies.clear();
 
     const fs::path tomlPath = fs::path(meta_.path) / "resa.toml";
@@ -87,6 +88,22 @@ bool Resource::LoadManifest() {
                 if (auto v = (*assets)["compress"].value<std::string>()) meta_.assetCompression = *v;
                 if (auto v = (*assets)["level"].value<int64_t>()) meta_.assetCompressionLevel = static_cast<int>(*v);
                 ReadTomlStringArray(assets->get("files"), meta_.assetFiles);
+            }
+
+            if (auto modelsArr = tbl["models"].as_array()) {
+                for (const auto& elem : *modelsArr) {
+                    if (auto m = elem.as_table()) {
+                        ResourceModelMeta modelMeta;
+                        if (auto v = (*m)["id"].value<int64_t>()) modelMeta.id = static_cast<int32_t>(*v);
+                        if (auto v = (*m)["base_id"].value<int64_t>()) modelMeta.baseId = static_cast<int32_t>(*v);
+                        if (auto v = (*m)["type"].value<std::string>()) modelMeta.type = *v;
+                        if (auto v = (*m)["mesh"].value<std::string>()) modelMeta.mesh = *v;
+                        if (auto v = (*m)["txd"].value<std::string>()) modelMeta.txd = *v;
+                        if (modelMeta.id > 0 && !modelMeta.mesh.empty()) {
+                            meta_.models.push_back(std::move(modelMeta));
+                        }
+                    }
+                }
             }
 
             return true;
@@ -308,6 +325,31 @@ bool Resource::Start() {
                 algo,
                 level);
         }
+
+        for (const auto& modelMeta : meta_.models) {
+            std::string typeLower = modelMeta.type;
+            std::transform(typeLower.begin(), typeLower.end(), typeLower.begin(), [](unsigned char c) {
+                return static_cast<char>(std::tolower(c));
+            });
+            ResaModelType modelType = ResaModelType::Skin;
+            if (typeLower == "object") modelType = ResaModelType::Object;
+            else if (typeLower == "vehicle") modelType = ResaModelType::Vehicle;
+
+            const std::string meshVirtual = (modelMeta.mesh.find('/') != std::string::npos && modelMeta.mesh.rfind(meta_.name + "/", 0) == 0)
+                ? modelMeta.mesh
+                : (meta_.name + "/" + modelMeta.mesh);
+            const std::string txdVirtual = modelMeta.txd.empty()
+                ? ""
+                : ((modelMeta.txd.rfind(meta_.name + "/", 0) == 0) ? modelMeta.txd : (meta_.name + "/" + modelMeta.txd));
+
+            ResaModelDef def;
+            def.id = modelMeta.id;
+            def.baseId = modelMeta.baseId;
+            def.type = modelType;
+            def.meshPath = StringView(meshVirtual.data(), meshVirtual.size());
+            def.txdPath = StringView(txdVirtual.data(), txdVirtual.size());
+            assets->registerModel(StringView(meta_.name.data(), meta_.name.size()), def);
+        }
     }
 
     // Fire onResourceStart event
@@ -336,6 +378,7 @@ bool Resource::Stop() {
     if (manager_) {
         manager_->RemoveExportsForResource(meta_.name);
         if (auto* assets = manager_->GetResaAssets()) {
+            assets->unregisterResourceModels(StringView(meta_.name.data(), meta_.name.size()));
             assets->unregisterResourceAssets(StringView(meta_.name.data(), meta_.name.size()));
         }
     }

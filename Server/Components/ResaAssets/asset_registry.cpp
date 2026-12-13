@@ -526,6 +526,55 @@ bool AssetRegistry::unregisterResource(StringView resourceName, ResourceDelta* o
 	return true;
 }
 
+bool AssetRegistry::registerModel(StringView resourceName, const ResaModelDef& model)
+{
+	if (model.id <= 0 || model.meshPath.empty())
+	{
+		return false;
+	}
+
+	const String resName(resourceName.data(), resourceName.size());
+	RegisteredModel entry;
+	entry.id = model.id;
+	entry.baseId = model.baseId;
+	entry.type = model.type;
+	entry.resourceName = resName;
+	entry.meshPath = normalizeSlashes(String(model.meshPath.data(), model.meshPath.size()));
+	entry.txdPath = normalizeSlashes(String(model.txdPath.data(), model.txdPath.size()));
+
+	std::unique_lock lock(mutex_);
+	auto& list = resourceModels_[resName];
+	auto existing = std::find_if(list.begin(), list.end(), [&](const RegisteredModel& m)
+		{
+			return m.id == entry.id;
+		});
+	if (existing != list.end())
+	{
+		*existing = std::move(entry);
+	}
+	else
+	{
+		list.push_back(std::move(entry));
+	}
+
+	rebuildManifestLocked();
+	return true;
+}
+
+bool AssetRegistry::unregisterResourceModels(StringView resourceName)
+{
+	const String resName(resourceName.data(), resourceName.size());
+	std::unique_lock lock(mutex_);
+	auto it = resourceModels_.find(resName);
+	if (it == resourceModels_.end())
+	{
+		return false;
+	}
+	resourceModels_.erase(it);
+	rebuildManifestLocked();
+	return true;
+}
+
 void AssetRegistry::rebuildManifestLocked()
 {
 	byRawHash_.clear();
@@ -575,6 +624,34 @@ void AssetRegistry::rebuildManifestLocked()
 		});
 	}
 
+	std::vector<const RegisteredModel*> allModels;
+	for (const auto& [_, models] : resourceModels_)
+	{
+		for (const auto& m : models)
+		{
+			allModels.push_back(&m);
+		}
+	}
+	std::sort(allModels.begin(), allModels.end(), [](const RegisteredModel* a, const RegisteredModel* b)
+		{
+			return a->id < b->id;
+		});
+
+	nlohmann::json modelsJson = nlohmann::json::array();
+	for (const RegisteredModel* m : allModels)
+	{
+		canonicalManifestStr += "model|" + std::to_string(m->id) + "|" + std::to_string(static_cast<uint8_t>(m->type))
+			+ "|" + m->meshPath + "|" + m->txdPath + "\n";
+		modelsJson.push_back({
+			{ "id", m->id },
+			{ "base_id", m->baseId },
+			{ "type", static_cast<uint8_t>(m->type) },
+			{ "resource", m->resourceName },
+			{ "mesh", m->meshPath },
+			{ "txd", m->txdPath },
+		});
+	}
+
 	manifestHash_ = computeSha256Hex(
 		reinterpret_cast<const uint8_t*>(canonicalManifestStr.data()),
 		canonicalManifestStr.size());
@@ -586,6 +663,7 @@ void AssetRegistry::rebuildManifestLocked()
 		{ "total_files", totalFiles_ },
 		{ "total_packed_bytes", totalPackedBytes_ },
 		{ "assets", std::move(assetsJson) },
+		{ "models", std::move(modelsJson) },
 	};
 	manifestJson_ = root.dump();
 }

@@ -5799,6 +5799,50 @@ void RegisterBindings(lua_State* L, Resource* resource) {
         return 1;
     });
     lua_setfield(L, -2, "GetManifestHash");
+
+    lua_pushlightuserdata(L, resource);
+    lua_pushcclosure(L, [](lua_State* L) -> int {
+        Resource* res = static_cast<Resource*>(lua_touserdata(L, lua_upvalueindex(1)));
+        IResaAssetsComponent* assets = ResourceManager::Get().GetResaAssets();
+        if (!res || !assets) {
+            lua_pushboolean(L, 0);
+            return 1;
+        }
+        int32_t id = static_cast<int32_t>(luaL_checkinteger(L, 1));
+        const char* typeStr = luaL_checkstring(L, 2);
+        int32_t baseId = static_cast<int32_t>(luaL_checkinteger(L, 3));
+        const char* meshPath = luaL_checkstring(L, 4);
+        const char* txdPath = luaL_optstring(L, 5, "");
+
+        std::string typeLower(typeStr);
+        std::transform(typeLower.begin(), typeLower.end(), typeLower.begin(), [](unsigned char c) {
+            return static_cast<char>(std::tolower(c));
+        });
+        ResaModelType modelType = ResaModelType::Skin;
+        if (typeLower == "object") modelType = ResaModelType::Object;
+        else if (typeLower == "vehicle") modelType = ResaModelType::Vehicle;
+
+        const std::string& resName = res->GetName();
+        std::string meshVirtual(meshPath);
+        if (meshVirtual.rfind(resName + "/", 0) != 0) {
+            meshVirtual = resName + "/" + meshVirtual;
+        }
+        std::string txdVirtual(txdPath);
+        if (!txdVirtual.empty() && txdVirtual.rfind(resName + "/", 0) != 0) {
+            txdVirtual = resName + "/" + txdVirtual;
+        }
+
+        ResaModelDef def;
+        def.id = id;
+        def.baseId = baseId;
+        def.type = modelType;
+        def.meshPath = StringView(meshVirtual.data(), meshVirtual.size());
+        def.txdPath = StringView(txdVirtual.data(), txdVirtual.size());
+
+        lua_pushboolean(L, assets->registerModel(StringView(resName.data(), resName.size()), def) ? 1 : 0);
+        return 1;
+    }, 1);
+    lua_setfield(L, -2, "RegisterModel");
     lua_setglobal(L, "ResaAssets");
 
     // Initialize full FiveM-style exports table with metatable lookup

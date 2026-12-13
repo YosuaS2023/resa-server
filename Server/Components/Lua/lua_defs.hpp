@@ -31,6 +31,14 @@ enum class ResourceState {
     Stopping
 };
 
+struct ResourceModelMeta {
+    int32_t id = 0;
+    int32_t baseId = 0;
+    std::string type = "skin";
+    std::string mesh;
+    std::string txd;
+};
+
 struct ResourceMetaData {
     std::string name;
     std::string path;
@@ -43,6 +51,7 @@ struct ResourceMetaData {
     std::vector<std::string> assetFiles;
     std::string assetCompression;
     int assetCompressionLevel = -1;
+    std::vector<ResourceModelMeta> models;
     std::vector<std::string> dependencies;
     std::vector<std::string> exports;
 };

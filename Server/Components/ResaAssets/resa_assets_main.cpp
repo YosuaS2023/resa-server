@@ -275,6 +275,42 @@ void ResaAssetsComponent::unregisterResourceAssets(StringView resourceName)
 	}
 }
 
+bool ResaAssetsComponent::registerModel(StringView resourceName, const ResaModelDef& model)
+{
+	if (!enabled_)
+	{
+		return false;
+	}
+	if (!registry_.registerModel(resourceName, model))
+	{
+		return false;
+	}
+	manifestHash_ = registry_.getManifestHash();
+	if (!model.meshPath.empty())
+	{
+		ResourceDelta delta;
+		delta.addedOrModified.emplace_back(model.meshPath.data(), model.meshPath.size());
+		if (!model.txdPath.empty())
+		{
+			delta.addedOrModified.emplace_back(model.txdPath.data(), model.txdPath.size());
+		}
+		broadcastDelta(resourceName, delta);
+	}
+	return true;
+}
+
+void ResaAssetsComponent::unregisterResourceModels(StringView resourceName)
+{
+	if (!enabled_)
+	{
+		return;
+	}
+	if (registry_.unregisterResourceModels(resourceName))
+	{
+		manifestHash_ = registry_.getManifestHash();
+	}
+}
+
 bool ResaAssetsComponent::pushAssetToPlayer(IPlayer& player, StringView virtualPath)
 {
 	if (!enabled_)

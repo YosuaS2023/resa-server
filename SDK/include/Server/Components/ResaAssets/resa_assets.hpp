@@ -16,6 +16,22 @@ enum class CompressionMethod : uint8_t
 	Gzip = 3
 };
 
+enum class ResaModelType : uint8_t
+{
+	Skin = 0,
+	Object = 1,
+	Vehicle = 2
+};
+
+struct ResaModelDef
+{
+	int32_t id = 0;
+	int32_t baseId = 0;
+	ResaModelType type = ResaModelType::Skin;
+	StringView meshPath;
+	StringView txdPath;
+};
+
 struct ResaAssetsEventHandler
 {
 	virtual void onPlayerAssetsProgress(IPlayer& player, uint32_t downloadedFiles, uint32_t totalFiles, uint64_t downloadedBytes, uint64_t totalBytes) { }
@@ -37,6 +53,8 @@ struct IResaAssetsComponent : public IComponent
 		= 0;
 
 	virtual void unregisterResourceAssets(StringView resourceName) = 0;
+	virtual bool registerModel(StringView resourceName, const ResaModelDef& model) = 0;
+	virtual void unregisterResourceModels(StringView resourceName) = 0;
 	virtual bool pushAssetToPlayer(IPlayer& player, StringView virtualPath) = 0;
 	virtual StringView getManifestHash() const = 0;
 	virtual IEventDispatcher<ResaAssetsEventHandler>& getEventDispatcher() = 0;
