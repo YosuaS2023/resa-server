@@ -9,6 +9,9 @@
 #include "bindings.hpp"
 #include "mysql_bridge.hpp"
 #include <ghc/filesystem.hpp>
+#include <toml.hpp>
+#include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <iostream>
 
@@ -26,7 +29,75 @@ Resource::~Resource() {
     Stop();
 }
 
+namespace {
+CompressionMethod ParseCompressionName(const std::string& name) {
+    std::string lower = name;
+    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+    if (lower == "lz4") return CompressionMethod::LZ4;
+    if (lower == "zstd") return CompressionMethod::Zstd;
+    if (lower == "gzip") return CompressionMethod::Gzip;
+    return CompressionMethod::None;
+}
+
+void ReadTomlStringArray(const toml::node* node, std::vector<std::string>& out) {
+    if (!node) return;
+    if (auto arr = node->as_array()) {
+        for (const auto& elem : *arr) {
+            if (auto val = elem.value<std::string>()) {
+                out.push_back(*val);
+            }
+        }
+    } else if (auto val = node->value<std::string>()) {
+        out.push_back(*val);
+    }
+}
+} // namespace
+
 bool Resource::LoadManifest() {
+    // Reset manifest fields so they don't duplicate on restart/refresh
+    meta_.serverScripts.clear();
+    meta_.sharedScripts.clear();
+    meta_.clientScripts.clear();
+    meta_.assetFiles.clear();
+    meta_.assetCompression.clear();
+    meta_.assetCompressionLevel = -1;
+    meta_.dependencies.clear();
+
+    const fs::path tomlPath = fs::path(meta_.path) / "resa.toml";
+    if (fs::exists(tomlPath)) {
+        try {
+            toml::table tbl = toml::parse_file(tomlPath.string());
+
+            if (auto mod = tbl["module"].as_table()) {
+                if (auto v = (*mod)["author"].value<std::string>()) meta_.author = *v;
+                if (auto v = (*mod)["version"].value<std::string>()) meta_.version = *v;
+                if (auto v = (*mod)["description"].value<std::string>()) meta_.description = *v;
+                ReadTomlStringArray(mod->get("depends"), meta_.dependencies);
+            }
+
+            if (auto scripts = tbl["scripts"].as_table()) {
+                ReadTomlStringArray(scripts->get("shared"), meta_.sharedScripts);
+                ReadTomlStringArray(scripts->get("server"), meta_.serverScripts);
+                ReadTomlStringArray(scripts->get("client"), meta_.clientScripts);
+            }
+
+            if (auto assets = tbl["assets"].as_table()) {
+                if (auto v = (*assets)["compress"].value<std::string>()) meta_.assetCompression = *v;
+                if (auto v = (*assets)["level"].value<int64_t>()) meta_.assetCompressionLevel = static_cast<int>(*v);
+                ReadTomlStringArray(assets->get("files"), meta_.assetFiles);
+            }
+
+            return true;
+        } catch (const toml::parse_error& err) {
+            if (manager_) {
+                manager_->LogError(std::string("Error parsing resa.toml for ") + meta_.name + ": " + err.what());
+            }
+            return false;
+        }
+    }
+
     fs::path manifestPath = fs::path(meta_.path) / "fxmanifest.lua";
     if (!fs::exists(manifestPath)) {
         manifestPath = fs::path(meta_.path) / "resmanifest.lua";
@@ -35,11 +106,6 @@ bool Resource::LoadManifest() {
     if (!fs::exists(manifestPath)) {
         return false;
     }
-
-    // Reset scripts and dependencies so they don't duplicate on restart/refresh
-    meta_.serverScripts.clear();
-    meta_.sharedScripts.clear();
-    meta_.dependencies.clear();
 
     lua_State* L = luaL_newstate();
     if (!L) return false;
@@ -218,6 +284,32 @@ bool Resource::Start() {
     state_ = ResourceState::Running;
     manager_->Log("Resource started: " + meta_.name + " (v" + meta_.version + ")");
 
+    if (auto* assets = manager_->GetResaAssets()) {
+        std::vector<std::string> allPatterns = meta_.assetFiles;
+        allPatterns.insert(allPatterns.end(), meta_.clientScripts.begin(), meta_.clientScripts.end());
+        allPatterns.insert(allPatterns.end(), meta_.sharedScripts.begin(), meta_.sharedScripts.end());
+
+        if (!allPatterns.empty()) {
+            std::vector<StringView> patternViews;
+            patternViews.reserve(allPatterns.size());
+            for (const auto& p : allPatterns) {
+                patternViews.emplace_back(p.data(), p.size());
+            }
+
+            const CompressionMethod algo = meta_.assetCompression.empty()
+                ? CompressionMethod::None
+                : ParseCompressionName(meta_.assetCompression);
+            const int level = meta_.assetCompression.empty() ? -1 : meta_.assetCompressionLevel;
+
+            assets->registerResourceAssets(
+                StringView(meta_.name.data(), meta_.name.size()),
+                StringView(meta_.path.data(), meta_.path.size()),
+                Span<const StringView>(patternViews.data(), patternViews.size()),
+                algo,
+                level);
+        }
+    }
+
     // Fire onResourceStart event
     std::vector<LuaValue> args = { meta_.name };
     EventManager::Get().TriggerEvent("onResourceStart", args);
@@ -243,6 +335,9 @@ bool Resource::Stop() {
     CleanupMySQLForResource(this);
     if (manager_) {
         manager_->RemoveExportsForResource(meta_.name);
+        if (auto* assets = manager_->GetResaAssets()) {
+            assets->unregisterResourceAssets(StringView(meta_.name.data(), meta_.name.size()));
+        }
     }
     CleanupLuaEnvironment();
 

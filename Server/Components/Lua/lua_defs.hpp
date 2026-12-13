@@ -39,6 +39,10 @@ struct ResourceMetaData {
     std::string description;
     std::vector<std::string> serverScripts;
     std::vector<std::string> sharedScripts;
+    std::vector<std::string> clientScripts;
+    std::vector<std::string> assetFiles;
+    std::string assetCompression;
+    int assetCompressionLevel = -1;
     std::vector<std::string> dependencies;
     std::vector<std::string> exports;
 };

@@ -6,6 +6,7 @@
 #pragma once
 
 #include "lua_defs.hpp"
+#include <Server/Components/ResaAssets/resa_assets.hpp>
 #include <unordered_map>
 #include <memory>
 #include <string>
@@ -34,6 +35,8 @@ public:
 
     ICore* GetCore() const { return core_; }
     IComponentList* GetComponents() const { return components_; }
+    IResaAssetsComponent* GetResaAssets() const { return resaAssets_; }
+    void ClearResaAssets() { resaAssets_ = nullptr; }
 
     // Log helper
     void Log(const std::string& message);
@@ -51,6 +54,7 @@ private:
 
     ICore* core_ = nullptr;
     IComponentList* components_ = nullptr;
+    IResaAssetsComponent* resaAssets_ = nullptr;
     std::unordered_map<std::string, std::shared_ptr<Resource>> resources_;
     // exports[resourceName][exportName] = luaRef
     std::unordered_map<std::string, std::unordered_map<std::string, int>> exports_;

@@ -20,6 +20,7 @@ ResourceManager& ResourceManager::Get() {
 void ResourceManager::Init(ICore* core, IComponentList* components) {
     core_ = core;
     components_ = components;
+    resaAssets_ = components ? components->queryComponent<IResaAssetsComponent>() : nullptr;
 
     Log("Initializing Resa Lua Resource Manager...");
 
@@ -53,7 +54,9 @@ void ResourceManager::ScanDirectory(const std::string& pathStr) {
                 ScanDirectory(entry.path().string());
             } else {
                 // Check if this folder is a resource
-                bool hasManifest = fs::exists(entry.path() / "fxmanifest.lua") || fs::exists(entry.path() / "resmanifest.lua");
+                bool hasManifest = fs::exists(entry.path() / "resa.toml")
+                    || fs::exists(entry.path() / "fxmanifest.lua")
+                    || fs::exists(entry.path() / "resmanifest.lua");
                 if (hasManifest) {
                     std::string resName = folderName;
                     auto it = resources_.find(resName);

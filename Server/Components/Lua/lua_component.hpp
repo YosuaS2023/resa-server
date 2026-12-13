@@ -21,6 +21,7 @@
 #include <Server/Components/Actors/actors.hpp>
 #include <Server/Components/Variables/variables.hpp>
 #include <Server/Components/Classes/classes.hpp>
+#include <Server/Components/ResaAssets/resa_assets.hpp>
 #include <algorithm>
 #include <vector>
 
@@ -43,7 +44,8 @@ class LuaComponent final : public IComponent,
                            public ActorEventHandler,
                            public ObjectEventHandler,
                            public ClassEventHandler,
-                           public PlayerDialogEventHandler {
+                           public PlayerDialogEventHandler,
+                           public ResaAssetsEventHandler {
 public:
     PROVIDE_UID(Lua_UID)
 
@@ -95,6 +97,10 @@ public:
         classes_ = components->queryComponent<IClassesComponent>();
         if (classes_) {
             classes_->getEventDispatcher().addEventHandler(this);
+        }
+        resaAssets_ = components->queryComponent<IResaAssetsComponent>();
+        if (resaAssets_) {
+            resaAssets_->getEventDispatcher().addEventHandler(this);
         }
     }
 
@@ -148,6 +154,10 @@ public:
         }
         if (component == classes_) {
             classes_ = nullptr;
+        }
+        if (component == resaAssets_) {
+            resaAssets_ = nullptr;
+            ResourceManager::Get().ClearResaAssets();
         }
     }
 
@@ -779,6 +789,27 @@ public:
         EventManager::Get().TriggerEvent("playerDialogResponse", args);
     }
 
+    // ResaAssetsEventHandler implementation
+    void onPlayerAssetsProgress(IPlayer& player, uint32_t downloadedFiles, uint32_t totalFiles, uint64_t downloadedBytes, uint64_t totalBytes) override {
+        std::vector<LuaValue> args = {
+            static_cast<int>(player.getID()),
+            static_cast<double>(downloadedBytes),
+            static_cast<double>(totalBytes),
+            static_cast<int>(downloadedFiles),
+            static_cast<int>(totalFiles)
+        };
+        EventManager::Get().TriggerEvent("playerAssetsProgress", args);
+    }
+
+    void onPlayerAssetsReady(IPlayer& player, StringView manifestHash) override {
+        std::string hash(manifestHash.data(), manifestHash.size());
+        std::vector<LuaValue> args = {
+            static_cast<int>(player.getID()),
+            hash
+        };
+        EventManager::Get().TriggerEvent("playerAssetsReady", args);
+    }
+
 private:
     ICore* core_ = nullptr;
     IComponentList* components_ = nullptr;
@@ -790,6 +821,7 @@ private:
     IActorsComponent* actors_ = nullptr;
     IObjectsComponent* objects_ = nullptr;
     IClassesComponent* classes_ = nullptr;
+    IResaAssetsComponent* resaAssets_ = nullptr;
 };
 
 } // namespace Resa

@@ -20,6 +20,7 @@
 #include <Server/Components/Classes/classes.hpp>
 #include <Server/Components/Console/console.hpp>
 #include <Server/Components/TextDraws/textdraws.hpp>
+#include <Server/Components/ResaAssets/resa_assets.hpp>
 #include <sstream>
 #include <vector>
 #include <string>
@@ -5765,6 +5766,40 @@ void RegisterBindings(lua_State* L, Resource* resource) {
     lua_pushinteger(L, 4); lua_setglobal(L, "RACE_CHECKPOINT_AIR_FINISH");
 
     RegisterMySQLBindings(L, resource);
+
+    // ResaAssets bindings
+    lua_newtable(L);
+    lua_pushcfunction(L, [](lua_State* L) -> int {
+        int playerId = static_cast<int>(luaL_checkinteger(L, 1));
+        const char* virtualPath = luaL_checkstring(L, 2);
+        ICore* core = ResourceManager::Get().GetCore();
+        IResaAssetsComponent* assets = ResourceManager::Get().GetResaAssets();
+        if (!core || !assets) {
+            lua_pushboolean(L, 0);
+            return 1;
+        }
+        IPlayer* player = core->getPlayers().get(playerId);
+        if (!player) {
+            lua_pushboolean(L, 0);
+            return 1;
+        }
+        lua_pushboolean(L, assets->pushAssetToPlayer(*player, StringView(virtualPath)) ? 1 : 0);
+        return 1;
+    });
+    lua_setfield(L, -2, "PushToPlayer");
+
+    lua_pushcfunction(L, [](lua_State* L) -> int {
+        IResaAssetsComponent* assets = ResourceManager::Get().GetResaAssets();
+        if (!assets) {
+            lua_pushstring(L, "");
+            return 1;
+        }
+        StringView hash = assets->getManifestHash();
+        lua_pushlstring(L, hash.data(), hash.size());
+        return 1;
+    });
+    lua_setfield(L, -2, "GetManifestHash");
+    lua_setglobal(L, "ResaAssets");
 
     // Initialize full FiveM-style exports table with metatable lookup
     const char* exportsDsl = R"lua(
