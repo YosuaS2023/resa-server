@@ -6,6 +6,8 @@
 
 #include "resa_assets_component.hpp"
 
+#include <algorithm>
+
 void ResaAssetsComponent::provideConfiguration(ILogger& logger, IEarlyConfig& config, bool defaults)
 {
 	if (defaults)
@@ -82,6 +84,11 @@ void ResaAssetsComponent::onLoad(ICore* core)
 
 	if (enabled_)
 	{
+		if (!cdnUrl_.empty() && cdnUrl_.back() != '/')
+		{
+			cdnUrl_.push_back('/');
+		}
+
 		registry_.configure(
 			core_,
 			cacheDir_,
@@ -90,6 +97,25 @@ void ResaAssetsComponent::onLoad(ICore* core)
 			static_cast<size_t>(std::max(0, minCompressSize_)),
 			{ ".dff", ".txd", ".lua", ".rtd", ".rmesh", ".rpack" },
 			{ ".rpack" });
+
+		const StringView publicAddrView = core_->getConfig().getString("network.public_addr");
+		const String publicAddr(publicAddrView.data(), publicAddrView.size());
+		httpServer_ = std::make_unique<HttpAssetServer>(
+			core_,
+			registry_,
+			bindAddress_,
+			port_,
+			publicAddr,
+			httpThreads_);
+
+		if (cdnUrl_.empty())
+		{
+			httpServer_->start();
+		}
+		else
+		{
+			core_->logLn(LogLevel::Message, "[resa_assets] Using external CDN '%s'", cdnUrl_.c_str());
+		}
 
 		core_->logLn(LogLevel::Message, "[resa_assets] Component loaded (port=%u, compression=%.*s, level=%d, cache=%.*s)",
 			port_, PRINT_VIEW(compression_), compressionLevel_, PRINT_VIEW(cacheDir_));
@@ -106,6 +132,11 @@ void ResaAssetsComponent::onFree(IComponent* component)
 
 void ResaAssetsComponent::free()
 {
+	if (httpServer_)
+	{
+		httpServer_->stop();
+		httpServer_.reset();
+	}
 	if (core_)
 	{
 		NetCode::RPC::AssetsProgress::removeEventHandler(*core_, &progressHandler_);
@@ -122,17 +153,74 @@ void ResaAssetsComponent::reset()
 {
 }
 
+String ResaAssetsComponent::getEffectiveBaseUrl() const
+{
+	if (!cdnUrl_.empty())
+	{
+		return cdnUrl_;
+	}
+	if (httpServer_)
+	{
+		return httpServer_->getBaseUrl();
+	}
+	return "";
+}
+
+void ResaAssetsComponent::broadcastDelta(StringView resourceName, const ResourceDelta& delta)
+{
+	if (!players_ || (delta.addedOrModified.empty() && delta.removed.empty()))
+	{
+		return;
+	}
+
+	NetCode::RPC::DeltaUpdate pkt;
+	pkt.resourceName = String(resourceName.data(), resourceName.size());
+	pkt.manifestHash = manifestHash_;
+	pkt.addedOrModified = delta.addedOrModified;
+	pkt.removed = delta.removed;
+
+	for (IPlayer* player : players_->entries())
+	{
+		if (player)
+		{
+			PacketHelper::send(pkt, *player);
+		}
+	}
+}
+
 void ResaAssetsComponent::onPlayerConnect(IPlayer& player)
 {
+	if (!enabled_ || !httpServer_)
+	{
+		return;
+	}
+
+	NetCode::RPC::ManifestNotify notify;
+	notify.baseUrl = getEffectiveBaseUrl();
+	notify.sessionToken = httpServer_->issueSessionToken(player.getID());
+	notify.manifestHash = manifestHash_;
+	notify.totalFiles = registry_.getTotalFiles();
+	notify.totalPackedBytes = registry_.getTotalPackedBytes();
+	PacketHelper::send(notify, player);
 }
 
 void ResaAssetsComponent::onPlayerDisconnect(IPlayer& player, PeerDisconnectReason reason)
 {
+	if (httpServer_)
+	{
+		httpServer_->revokePlayer(player.getID());
+	}
 }
 
 void ResaAssetsComponent::onAssetsProgress(IPlayer& player, uint32_t downloadedFiles, uint64_t downloadedBytes)
 {
-	eventDispatcher_.dispatch(&ResaAssetsEventHandler::onPlayerAssetsProgress, player, downloadedFiles, 0u, downloadedBytes, 0ull);
+	eventDispatcher_.dispatch(
+		&ResaAssetsEventHandler::onPlayerAssetsProgress,
+		player,
+		downloadedFiles,
+		registry_.getTotalFiles(),
+		downloadedBytes,
+		registry_.getTotalPackedBytes());
 }
 
 void ResaAssetsComponent::onAssetsReady(IPlayer& player, StringView manifestHash)
@@ -167,6 +255,8 @@ bool ResaAssetsComponent::registerResourceAssets(
 			static_cast<unsigned long long>(registry_.getTotalPackedBytes()),
 			manifestHash_.c_str());
 	}
+
+	broadcastDelta(resourceName, delta);
 	return true;
 }
 
@@ -181,12 +271,29 @@ void ResaAssetsComponent::unregisterResourceAssets(StringView resourceName)
 	if (registry_.unregisterResource(resourceName, &delta))
 	{
 		manifestHash_ = registry_.getManifestHash();
+		broadcastDelta(resourceName, delta);
 	}
 }
 
 bool ResaAssetsComponent::pushAssetToPlayer(IPlayer& player, StringView virtualPath)
 {
-	return false;
+	if (!enabled_)
+	{
+		return false;
+	}
+
+	AssetEntry entry;
+	if (!registry_.findByVirtualPath(virtualPath, entry))
+	{
+		return false;
+	}
+
+	NetCode::RPC::DeltaUpdate pkt;
+	pkt.resourceName = entry.resourceName;
+	pkt.manifestHash = manifestHash_;
+	pkt.addedOrModified.push_back(entry.virtualPath);
+	PacketHelper::send(pkt, player);
+	return true;
 }
 
 StringView ResaAssetsComponent::getManifestHash() const

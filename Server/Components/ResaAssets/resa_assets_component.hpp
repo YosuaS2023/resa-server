@@ -7,8 +7,10 @@
 #pragma once
 
 #include "asset_registry.hpp"
+#include "http_server.hpp"
 #include <Server/Components/ResaAssets/resa_assets.hpp>
 #include <Impl/events_impl.hpp>
+#include <memory>
 #include <netcode.hpp>
 #include <sdk.hpp>
 
@@ -33,6 +35,10 @@ private:
 	int minCompressSize_ = 1024;
 	String manifestHash_;
 	AssetRegistry registry_;
+	std::unique_ptr<HttpAssetServer> httpServer_;
+
+	String getEffectiveBaseUrl() const;
+	void broadcastDelta(StringView resourceName, const ResourceDelta& delta);
 
 	struct AssetsProgressHandler : public SingleNetworkInEventHandler
 	{
