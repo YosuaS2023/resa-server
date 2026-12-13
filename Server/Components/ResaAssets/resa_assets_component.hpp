@@ -88,7 +88,7 @@ public:
 		return SemanticVersion(1, 0, 0, 0);
 	}
 
-	void provideConfiguration(ILogger& logger, IConfig& config, bool early) override;
+	void provideConfiguration(ILogger& logger, IEarlyConfig& config, bool defaults) override;
 	void onLoad(ICore* core) override;
 	void onInit(IComponentList* components) override;
 	void onFree(IComponent* component) override;

@@ -6,9 +6,21 @@
 
 #include "resa_assets_component.hpp"
 
-void ResaAssetsComponent::provideConfiguration(ILogger& logger, IConfig& config, bool early)
+void ResaAssetsComponent::provideConfiguration(ILogger& logger, IEarlyConfig& config, bool defaults)
 {
-	if (!early)
+	if (defaults)
+	{
+		config.setBool("resa_assets.enable", enabled_);
+		config.setInt("resa_assets.port", port_);
+		config.setString("resa_assets.bind", bindAddress_);
+		config.setString("resa_assets.cdn_url", cdnUrl_);
+		config.setInt("resa_assets.http_threads", httpThreads_);
+		config.setString("resa_assets.cache_dir", cacheDir_);
+		config.setString("resa_assets.compression", compression_);
+		config.setInt("resa_assets.compression_level", compressionLevel_);
+		config.setInt("resa_assets.min_compress_size", minCompressSize_);
+	}
+	else
 	{
 		if (config.getType("resa_assets.enable") == ConfigOptionType_None)
 		{
