@@ -906,7 +906,13 @@ function(_conan_omp_install_package pkg_name pkg_version pkg_options)
             string(TOUPPER "${_build_config}" _upper_config)
             foreach(_include_var IN ITEMS
                 "${pkg_name}_INCLUDE_DIRS_${_upper_config}"
+                "${_package_file_name}_INCLUDE_DIRS_${_upper_config}"
+                "ZLIB_INCLUDE_DIRS_${_upper_config}"
+                "ZLIB_ZLIB_INCLUDE_DIRS_${_upper_config}"
                 "zlib_ZLIB_ZLIB_INCLUDE_DIRS_${_upper_config}"
+                "zstd_INCLUDE_DIRS_${_upper_config}"
+                "zstd_libzstd_static_INCLUDE_DIRS_${_upper_config}"
+                "zstd_libzstd_shared_INCLUDE_DIRS_${_upper_config}"
                 "zstd_zstd_libzstd_static_INCLUDE_DIRS_${_upper_config}"
                 "zstd_zstd_libzstd_shared_INCLUDE_DIRS_${_upper_config}"
             )
@@ -915,6 +921,14 @@ function(_conan_omp_install_package pkg_name pkg_version pkg_options)
                     if(_include_dirs AND NOT _include_dirs MATCHES "-NOTFOUND$")
                         list(APPEND _package_include_dirs ${_include_dirs})
                     endif()
+                endif()
+            endforeach()
+            foreach(_folder_var IN ITEMS
+                "${pkg_name}_PACKAGE_FOLDER_${_upper_config}"
+                "${_package_file_name}_PACKAGE_FOLDER_${_upper_config}"
+            )
+                if(DEFINED ${_folder_var} AND EXISTS "${${_folder_var}}/include")
+                    list(APPEND _package_include_dirs "${${_folder_var}}/include")
                 endif()
             endforeach()
         endforeach()
