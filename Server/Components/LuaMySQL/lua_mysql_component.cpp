@@ -133,6 +133,13 @@ MYSQL* CreateRawConnection(const std::string& host, const std::string& user,
     mysql_options(conn, MYSQL_OPT_CONNECT_TIMEOUT, &connectTimeout);
     mysql_options(conn, MYSQL_SET_CHARSET_NAME, "utf8mb4");
 
+    // MariaDB Connector/C 3.4+ enforces TLS and peer verification by default,
+    // which fails with error 2026 against MySQL/MariaDB servers without SSL.
+    my_bool enforceSsl = 0;
+    mysql_optionsv(conn, MYSQL_OPT_SSL_ENFORCE, &enforceSsl);
+    my_bool verifyServerCert = 0;
+    mysql_optionsv(conn, MYSQL_OPT_SSL_VERIFY_SERVER_CERT, &verifyServerCert);
+
     if (!mysql_real_connect(conn, host.c_str(), user.c_str(), password.c_str(),
                             database.empty() ? nullptr : database.c_str(),
                             port, nullptr, 0)) {
