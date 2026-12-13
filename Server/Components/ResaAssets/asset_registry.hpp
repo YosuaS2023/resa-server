@@ -17,13 +17,13 @@
 
 struct AssetEntry
 {
-	String virtualPath;
-	String resourceName;
-	String extension;
-	String sourcePath;
-	String cachePath;
-	String rawHash;
-	String packedHash;
+	Impl::String virtualPath;
+	Impl::String resourceName;
+	Impl::String extension;
+	Impl::String sourcePath;
+	Impl::String cachePath;
+	Impl::String rawHash;
+	Impl::String packedHash;
 	uint64_t rawSize = 0;
 	uint64_t packedSize = 0;
 	CompressionMethod compression = CompressionMethod::None;
@@ -31,70 +31,70 @@ struct AssetEntry
 
 struct ResourceDelta
 {
-	std::vector<String> addedOrModified;
-	std::vector<String> removed;
+	std::vector<Impl::String> addedOrModified;
+	std::vector<Impl::String> removed;
 };
 
 class AssetRegistry final
 {
 public:
-	static String computeSha256Hex(const uint8_t* data, size_t size);
-	static bool readFileBytes(const String& path, std::vector<uint8_t>& out);
-	static bool writeFileAtomic(const String& path, const uint8_t* data, size_t size);
+	static Impl::String computeSha256Hex(const uint8_t* data, size_t size);
+	static bool readFileBytes(const Impl::String& path, std::vector<uint8_t>& out);
+	static bool writeFileAtomic(const Impl::String& path, const uint8_t* data, size_t size);
 
 	void configure(
 		ILogger* logger,
-		String cacheDir,
+		Impl::String cacheDir,
 		CompressionMethod defaultCompression,
 		int defaultLevel,
 		size_t minCompressSize,
-		std::vector<String> allowedExtensions,
-		std::vector<String> skipExtensions);
+		std::vector<Impl::String> allowedExtensions,
+		std::vector<Impl::String> skipExtensions);
 
 	bool registerResource(
-		StringView resourceName,
-		StringView basePath,
-		Span<const StringView> patterns,
+		Impl::StringView resourceName,
+		Impl::StringView basePath,
+		Span<const Impl::StringView> patterns,
 		CompressionMethod algo,
 		int level,
 		ResourceDelta* outDelta = nullptr);
 
-	bool unregisterResource(StringView resourceName, ResourceDelta* outDelta = nullptr);
+	bool unregisterResource(Impl::StringView resourceName, ResourceDelta* outDelta = nullptr);
 
-	bool findByRawHash(StringView rawHash, AssetEntry& out) const;
-	bool findByVirtualPath(StringView virtualPath, AssetEntry& out) const;
+	bool findByRawHash(Impl::StringView rawHash, AssetEntry& out) const;
+	bool findByVirtualPath(Impl::StringView virtualPath, AssetEntry& out) const;
 
-	String getManifestHash() const;
-	String getManifestJson() const;
+	Impl::String getManifestHash() const;
+	Impl::String getManifestJson() const;
 	uint32_t getTotalFiles() const;
 	uint64_t getTotalPackedBytes() const;
 
 private:
-	bool isAllowedExtension(StringView ext) const;
-	bool isSkipExtension(StringView ext) const;
+	bool isAllowedExtension(Impl::StringView ext) const;
+	bool isSkipExtension(Impl::StringView ext) const;
 	bool processFile(
-		const String& resourceName,
-		const String& relativePath,
-		const String& canonicalSource,
+		const Impl::String& resourceName,
+		const Impl::String& relativePath,
+		const Impl::String& canonicalSource,
 		CompressionMethod algo,
 		int level,
 		AssetEntry& outEntry);
 	void rebuildManifestLocked();
 
 	ILogger* logger_ = nullptr;
-	String cacheDir_ = "cache/assets";
+	Impl::String cacheDir_ = "cache/assets";
 	CompressionMethod defaultCompression_ = CompressionMethod::Zstd;
 	int defaultLevel_ = 3;
 	size_t minCompressSize_ = 1024;
-	std::unordered_set<String> allowedExtensions_;
-	std::unordered_set<String> skipExtensions_;
+	std::unordered_set<Impl::String> allowedExtensions_;
+	std::unordered_set<Impl::String> skipExtensions_;
 
 	mutable std::shared_mutex mutex_;
-	std::unordered_map<String, std::vector<AssetEntry>> resources_;
-	std::unordered_map<String, AssetEntry> byRawHash_;
-	std::unordered_map<String, AssetEntry> byVirtualPath_;
-	String manifestHash_;
-	String manifestJson_ = R"({"manifest_hash":"","total_files":0,"total_packed_bytes":0,"assets":[]})";
+	std::unordered_map<Impl::String, std::vector<AssetEntry>> resources_;
+	std::unordered_map<Impl::String, AssetEntry> byRawHash_;
+	std::unordered_map<Impl::String, AssetEntry> byVirtualPath_;
+	Impl::String manifestHash_;
+	Impl::String manifestJson_ = R"({"manifest_hash":"","total_files":0,"total_packed_bytes":0,"assets":[]})";
 	uint32_t totalFiles_ = 0;
 	uint64_t totalPackedBytes_ = 0;
 };

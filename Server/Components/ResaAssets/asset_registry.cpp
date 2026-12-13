@@ -6,6 +6,8 @@
 
 #include "asset_registry.hpp"
 
+using namespace Impl;
+
 #include <algorithm>
 #include <cctype>
 #include <cstdio>

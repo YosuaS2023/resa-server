@@ -21,5 +21,5 @@ public:
 };
 
 std::unique_ptr<ICompressor> createCompressor(CompressionMethod method);
-CompressionMethod parseCompressionMethod(StringView name);
-StringView compressionMethodName(CompressionMethod method);
+CompressionMethod parseCompressionMethod(Impl::StringView name);
+Impl::StringView compressionMethodName(CompressionMethod method);

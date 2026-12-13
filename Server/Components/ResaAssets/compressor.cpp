@@ -6,6 +6,8 @@
 
 #include "compressor.hpp"
 
+using namespace Impl;
+
 #include <algorithm>
 #include <cctype>
 #include <cstring>
