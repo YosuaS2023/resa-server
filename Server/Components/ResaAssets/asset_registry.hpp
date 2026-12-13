@@ -52,17 +52,17 @@ public:
 		std::vector<Impl::String> skipExtensions);
 
 	bool registerResource(
-		Impl::StringView resourceName,
-		Impl::StringView basePath,
-		Span<const Impl::StringView> patterns,
+		StringView resourceName,
+		StringView basePath,
+		Span<const StringView> patterns,
 		CompressionMethod algo,
 		int level,
 		ResourceDelta* outDelta = nullptr);
 
-	bool unregisterResource(Impl::StringView resourceName, ResourceDelta* outDelta = nullptr);
+	bool unregisterResource(StringView resourceName, ResourceDelta* outDelta = nullptr);
 
-	bool findByRawHash(Impl::StringView rawHash, AssetEntry& out) const;
-	bool findByVirtualPath(Impl::StringView virtualPath, AssetEntry& out) const;
+	bool findByRawHash(StringView rawHash, AssetEntry& out) const;
+	bool findByVirtualPath(StringView virtualPath, AssetEntry& out) const;
 
 	Impl::String getManifestHash() const;
 	Impl::String getManifestJson() const;
@@ -70,8 +70,8 @@ public:
 	uint64_t getTotalPackedBytes() const;
 
 private:
-	bool isAllowedExtension(Impl::StringView ext) const;
-	bool isSkipExtension(Impl::StringView ext) const;
+	bool isAllowedExtension(StringView ext) const;
+	bool isSkipExtension(StringView ext) const;
 	bool processFile(
 		const Impl::String& resourceName,
 		const Impl::String& relativePath,

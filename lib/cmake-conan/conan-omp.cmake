@@ -890,6 +890,34 @@ function(_conan_omp_install_package pkg_name pkg_version pkg_options)
                 endif()
             endforeach()
         endforeach()
+    elseif(pkg_name STREQUAL "zlib" OR pkg_name STREQUAL "zstd")
+        foreach(_include_var IN ITEMS
+            ZLIB_INCLUDE_DIR ZLIB_INCLUDE_DIRS zlib_INCLUDE_DIR zlib_INCLUDE_DIRS
+            zstd_INCLUDE_DIR zstd_INCLUDE_DIRS
+        )
+            if(DEFINED ${_include_var})
+                set(_include_dirs "${${_include_var}}")
+                if(_include_dirs AND NOT _include_dirs MATCHES "-NOTFOUND$")
+                    list(APPEND _package_include_dirs ${_include_dirs})
+                endif()
+            endif()
+        endforeach()
+        foreach(_build_config IN LISTS _build_configs)
+            string(TOUPPER "${_build_config}" _upper_config)
+            foreach(_include_var IN ITEMS
+                "${pkg_name}_INCLUDE_DIRS_${_upper_config}"
+                "zlib_ZLIB_ZLIB_INCLUDE_DIRS_${_upper_config}"
+                "zstd_zstd_libzstd_static_INCLUDE_DIRS_${_upper_config}"
+                "zstd_zstd_libzstd_shared_INCLUDE_DIRS_${_upper_config}"
+            )
+                if(DEFINED ${_include_var})
+                    set(_include_dirs "${${_include_var}}")
+                    if(_include_dirs AND NOT _include_dirs MATCHES "-NOTFOUND$")
+                        list(APPEND _package_include_dirs ${_include_dirs})
+                    endif()
+                endif()
+            endforeach()
+        endforeach()
     endif()
 
     if(pkg_name STREQUAL "openssl" AND NOT _package_include_dirs)
