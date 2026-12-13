@@ -56,6 +56,10 @@ endif()
 
 add_subdirectory(CustomModels)
 
+if(BUILD_RESA_ASSETS_COMPONENT)
+	add_subdirectory(ResaAssets)
+endif()
+
 if(BUILD_PARTNER_LICENSE_COMPONENT)
 	add_subdirectory(PartnerLicense)
 endif()

@@ -58,6 +58,12 @@ conan_omp_add_lib(nlohmann_json 3.9.1)
 # ----
 conan_omp_add_lib(ghc-filesystem 1.5.12)
 
+if(BUILD_RESA_ASSETS_COMPONENT)
+	conan_omp_add_lib(zstd 1.5.5)
+	conan_omp_add_lib(lz4 1.9.4)
+	conan_omp_add_lib(zlib 1.3.1)
+endif()
+
 if(BUILD_SQLITE_COMPONENT)
 	# SQLite 3
 	# --------
