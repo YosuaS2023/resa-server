@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "asset_registry.hpp"
 #include <Server/Components/ResaAssets/resa_assets.hpp>
 #include <Impl/events_impl.hpp>
 #include <netcode.hpp>
@@ -31,6 +32,7 @@ private:
 	int compressionLevel_ = 3;
 	int minCompressSize_ = 1024;
 	String manifestHash_;
+	AssetRegistry registry_;
 
 	struct AssetsProgressHandler : public SingleNetworkInEventHandler
 	{

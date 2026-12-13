@@ -82,8 +82,17 @@ void ResaAssetsComponent::onLoad(ICore* core)
 
 	if (enabled_)
 	{
-		core_->logLn(LogLevel::Message, "[resa_assets] Component loaded (port=%u, compression=%.*s, level=%d)",
-			port_, PRINT_VIEW(compression_), compressionLevel_);
+		registry_.configure(
+			core_,
+			cacheDir_,
+			parseCompressionMethod(compression_),
+			compressionLevel_,
+			static_cast<size_t>(std::max(0, minCompressSize_)),
+			{ ".dff", ".txd", ".lua", ".rtd", ".rmesh", ".rpack" },
+			{ ".rpack" });
+
+		core_->logLn(LogLevel::Message, "[resa_assets] Component loaded (port=%u, compression=%.*s, level=%d, cache=%.*s)",
+			port_, PRINT_VIEW(compression_), compressionLevel_, PRINT_VIEW(cacheDir_));
 	}
 }
 
@@ -138,11 +147,41 @@ bool ResaAssetsComponent::registerResourceAssets(
 	CompressionMethod algo,
 	int level)
 {
+	if (!enabled_)
+	{
+		return false;
+	}
+
+	ResourceDelta delta;
+	if (!registry_.registerResource(resourceName, basePath, patterns, algo, level, &delta))
+	{
+		return false;
+	}
+
+	manifestHash_ = registry_.getManifestHash();
+	if (core_)
+	{
+		core_->logLn(LogLevel::Message, "[resa_assets] Indexed resource '%.*s' (total_files=%u, packed_bytes=%llu, manifest=%s)",
+			PRINT_VIEW(resourceName),
+			registry_.getTotalFiles(),
+			static_cast<unsigned long long>(registry_.getTotalPackedBytes()),
+			manifestHash_.c_str());
+	}
 	return true;
 }
 
 void ResaAssetsComponent::unregisterResourceAssets(StringView resourceName)
 {
+	if (!enabled_)
+	{
+		return;
+	}
+
+	ResourceDelta delta;
+	if (registry_.unregisterResource(resourceName, &delta))
+	{
+		manifestHash_ = registry_.getManifestHash();
+	}
 }
 
 bool ResaAssetsComponent::pushAssetToPlayer(IPlayer& player, StringView virtualPath)
