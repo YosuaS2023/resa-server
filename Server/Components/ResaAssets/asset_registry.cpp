@@ -666,6 +666,11 @@ void AssetRegistry::rebuildManifestLocked()
 		{ "models", std::move(modelsJson) },
 	};
 	manifestJson_ = root.dump();
+	if (!cacheDir_.empty())
+	{
+		const String manifestPath = (fs::path(cacheDir_) / "manifest").string();
+		writeFileAtomic(manifestPath, reinterpret_cast<const uint8_t*>(manifestJson_.data()), manifestJson_.size());
+	}
 }
 
 bool AssetRegistry::findByRawHash(StringView rawHash, AssetEntry& out) const
