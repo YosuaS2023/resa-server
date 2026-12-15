@@ -1238,10 +1238,16 @@ static int Lua_ApplyAnimation(lua_State* L) {
     const char* animLib = luaL_checkstring(L, 2);
     const char* animName = luaL_checkstring(L, 3);
     float delta = static_cast<float>(luaL_optnumber(L, 4, 4.1));
-    bool loop = lua_toboolean(L, 5) != 0;
-    bool lockX = lua_toboolean(L, 6) != 0;
-    bool lockY = lua_toboolean(L, 7) != 0;
-    bool freeze = lua_toboolean(L, 8) != 0;
+    auto toBoolArg = [L](int idx) -> bool {
+        if (lua_isnoneornil(L, idx)) return false;
+        if (lua_isboolean(L, idx)) return lua_toboolean(L, idx) != 0;
+        if (lua_isnumber(L, idx)) return lua_tointeger(L, idx) != 0;
+        return lua_toboolean(L, idx) != 0;
+    };
+    bool loop = toBoolArg(5);
+    bool lockX = toBoolArg(6);
+    bool lockY = toBoolArg(7);
+    bool freeze = toBoolArg(8);
     uint32_t time = static_cast<uint32_t>(luaL_optinteger(L, 9, 0));
 
     ICore* core = ResourceManager::Get().GetCore();
@@ -3098,10 +3104,16 @@ static int Lua_ApplyActorAnimation(lua_State* L) {
     const char* animLib = luaL_checkstring(L, 2);
     const char* animName = luaL_checkstring(L, 3);
     float delta = static_cast<float>(luaL_optnumber(L, 4, 4.1));
-    bool loop = lua_toboolean(L, 5) != 0;
-    bool lockX = lua_toboolean(L, 6) != 0;
-    bool lockY = lua_toboolean(L, 7) != 0;
-    bool freeze = lua_toboolean(L, 8) != 0;
+    auto toBoolArg = [L](int idx) -> bool {
+        if (lua_isnoneornil(L, idx)) return false;
+        if (lua_isboolean(L, idx)) return lua_toboolean(L, idx) != 0;
+        if (lua_isnumber(L, idx)) return lua_tointeger(L, idx) != 0;
+        return lua_toboolean(L, idx) != 0;
+    };
+    bool loop = toBoolArg(5);
+    bool lockX = toBoolArg(6);
+    bool lockY = toBoolArg(7);
+    bool freeze = toBoolArg(8);
     uint32_t time = static_cast<uint32_t>(luaL_optinteger(L, 9, 0));
 
     IComponentList* cl = ResourceManager::Get().GetComponents();

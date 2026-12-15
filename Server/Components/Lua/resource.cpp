@@ -366,7 +366,9 @@ bool Resource::Start() {
         }
 
         for (const auto& animMeta : meta_.animations) {
-            const std::string fileVirtual = (animMeta.file.rfind(meta_.name + "/", 0) == 0)
+            std::error_code ec;
+            const bool existsInResource = fs::exists(fs::path(meta_.path) / animMeta.file, ec);
+            const std::string fileVirtual = (!existsInResource && animMeta.file.rfind(meta_.name + "/", 0) == 0)
                 ? animMeta.file
                 : (meta_.name + "/" + animMeta.file);
             const std::string& libName = animMeta.lib.empty() ? meta_.name : animMeta.lib;
