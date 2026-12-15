@@ -575,6 +575,52 @@ bool AssetRegistry::unregisterResourceModels(StringView resourceName)
 	return true;
 }
 
+bool AssetRegistry::registerAnimation(StringView resourceName, const ResaAnimationDef& anim)
+{
+	if (anim.filePath.empty())
+	{
+		return false;
+	}
+
+	const String resName(resourceName.data(), resourceName.size());
+	RegisteredAnimation entry;
+	entry.resourceName = resName;
+	entry.lib = String(anim.lib.data(), anim.lib.size());
+	entry.filePath = normalizeSlashes(String(anim.filePath.data(), anim.filePath.size()));
+
+	std::unique_lock lock(mutex_);
+	auto& list = resourceAnimations_[resName];
+	auto existing = std::find_if(list.begin(), list.end(), [&](const RegisteredAnimation& a)
+		{
+			return a.filePath == entry.filePath;
+		});
+	if (existing != list.end())
+	{
+		*existing = std::move(entry);
+	}
+	else
+	{
+		list.push_back(std::move(entry));
+	}
+
+	rebuildManifestLocked();
+	return true;
+}
+
+bool AssetRegistry::unregisterResourceAnimations(StringView resourceName)
+{
+	const String resName(resourceName.data(), resourceName.size());
+	std::unique_lock lock(mutex_);
+	auto it = resourceAnimations_.find(resName);
+	if (it == resourceAnimations_.end())
+	{
+		return false;
+	}
+	resourceAnimations_.erase(it);
+	rebuildManifestLocked();
+	return true;
+}
+
 void AssetRegistry::rebuildManifestLocked()
 {
 	byRawHash_.clear();
@@ -652,6 +698,30 @@ void AssetRegistry::rebuildManifestLocked()
 		});
 	}
 
+	std::vector<const RegisteredAnimation*> allAnims;
+	for (const auto& [_, anims] : resourceAnimations_)
+	{
+		for (const auto& a : anims)
+		{
+			allAnims.push_back(&a);
+		}
+	}
+	std::sort(allAnims.begin(), allAnims.end(), [](const RegisteredAnimation* a, const RegisteredAnimation* b)
+		{
+			return a->filePath < b->filePath;
+		});
+
+	nlohmann::json animationsJson = nlohmann::json::array();
+	for (const RegisteredAnimation* a : allAnims)
+	{
+		canonicalManifestStr += "anim|" + a->lib + "|" + a->filePath + "\n";
+		animationsJson.push_back({
+			{ "resource", a->resourceName },
+			{ "lib", a->lib },
+			{ "file", a->filePath },
+		});
+	}
+
 	manifestHash_ = computeSha256Hex(
 		reinterpret_cast<const uint8_t*>(canonicalManifestStr.data()),
 		canonicalManifestStr.size());
@@ -664,6 +734,7 @@ void AssetRegistry::rebuildManifestLocked()
 		{ "total_packed_bytes", totalPackedBytes_ },
 		{ "assets", std::move(assetsJson) },
 		{ "models", std::move(modelsJson) },
+		{ "animations", std::move(animationsJson) },
 	};
 	manifestJson_ = root.dump();
 	if (!cacheDir_.empty())

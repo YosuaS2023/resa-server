@@ -64,6 +64,7 @@ bool Resource::LoadManifest() {
     meta_.assetCompression.clear();
     meta_.assetCompressionLevel = -1;
     meta_.models.clear();
+    meta_.animations.clear();
     meta_.dependencies.clear();
 
     const fs::path tomlPath = fs::path(meta_.path) / "resa.toml";
@@ -101,6 +102,19 @@ bool Resource::LoadManifest() {
                         if (auto v = (*m)["txd"].value<std::string>()) modelMeta.txd = *v;
                         if (modelMeta.id > 0 && !modelMeta.mesh.empty()) {
                             meta_.models.push_back(std::move(modelMeta));
+                        }
+                    }
+                }
+            }
+
+            if (auto animsArr = tbl["animations"].as_array()) {
+                for (const auto& elem : *animsArr) {
+                    if (auto a = elem.as_table()) {
+                        ResourceAnimationMeta animMeta;
+                        if (auto v = (*a)["lib"].value<std::string>()) animMeta.lib = *v;
+                        if (auto v = (*a)["file"].value<std::string>()) animMeta.file = *v;
+                        if (!animMeta.file.empty()) {
+                            meta_.animations.push_back(std::move(animMeta));
                         }
                     }
                 }
@@ -350,6 +364,18 @@ bool Resource::Start() {
             def.txdPath = StringView(txdVirtual.data(), txdVirtual.size());
             assets->registerModel(StringView(meta_.name.data(), meta_.name.size()), def);
         }
+
+        for (const auto& animMeta : meta_.animations) {
+            const std::string fileVirtual = (animMeta.file.rfind(meta_.name + "/", 0) == 0)
+                ? animMeta.file
+                : (meta_.name + "/" + animMeta.file);
+            const std::string& libName = animMeta.lib.empty() ? meta_.name : animMeta.lib;
+
+            ResaAnimationDef def;
+            def.lib = StringView(libName.data(), libName.size());
+            def.filePath = StringView(fileVirtual.data(), fileVirtual.size());
+            assets->registerAnimation(StringView(meta_.name.data(), meta_.name.size()), def);
+        }
     }
 
     // Fire onResourceStart event
@@ -378,6 +404,7 @@ bool Resource::Stop() {
     if (manager_) {
         manager_->RemoveExportsForResource(meta_.name);
         if (auto* assets = manager_->GetResaAssets()) {
+            assets->unregisterResourceAnimations(StringView(meta_.name.data(), meta_.name.size()));
             assets->unregisterResourceModels(StringView(meta_.name.data(), meta_.name.size()));
             assets->unregisterResourceAssets(StringView(meta_.name.data(), meta_.name.size()));
         }

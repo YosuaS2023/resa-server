@@ -116,6 +116,8 @@ public:
 	void unregisterResourceAssets(StringView resourceName) override;
 	bool registerModel(StringView resourceName, const ResaModelDef& model) override;
 	void unregisterResourceModels(StringView resourceName) override;
+	bool registerAnimation(StringView resourceName, const ResaAnimationDef& anim) override;
+	void unregisterResourceAnimations(StringView resourceName) override;
 	bool pushAssetToPlayer(IPlayer& player, StringView virtualPath) override;
 	StringView getManifestHash() const override;
 	IEventDispatcher<ResaAssetsEventHandler>& getEventDispatcher() override;

@@ -39,6 +39,11 @@ struct ResourceModelMeta {
     std::string txd;
 };
 
+struct ResourceAnimationMeta {
+    std::string lib;
+    std::string file;
+};
+
 struct ResourceMetaData {
     std::string name;
     std::string path;
@@ -52,6 +57,7 @@ struct ResourceMetaData {
     std::string assetCompression;
     int assetCompressionLevel = -1;
     std::vector<ResourceModelMeta> models;
+    std::vector<ResourceAnimationMeta> animations;
     std::vector<std::string> dependencies;
     std::vector<std::string> exports;
 };

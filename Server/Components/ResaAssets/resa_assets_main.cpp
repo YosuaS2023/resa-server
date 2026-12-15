@@ -95,7 +95,7 @@ void ResaAssetsComponent::onLoad(ICore* core)
 			parseCompressionMethod(compression_),
 			compressionLevel_,
 			static_cast<size_t>(std::max(0, minCompressSize_)),
-			{ ".dff", ".txd", ".lua", ".rtd", ".rmesh", ".rpack" },
+			{ ".dff", ".txd", ".lua", ".rtd", ".rmesh", ".rpack", ".glb", ".gltf" },
 			{ ".rpack" });
 
 		const StringView publicAddrView = core_->getConfig().getString("network.public_addr");
@@ -306,6 +306,38 @@ void ResaAssetsComponent::unregisterResourceModels(StringView resourceName)
 		return;
 	}
 	if (registry_.unregisterResourceModels(resourceName))
+	{
+		manifestHash_ = registry_.getManifestHash();
+	}
+}
+
+bool ResaAssetsComponent::registerAnimation(StringView resourceName, const ResaAnimationDef& anim)
+{
+	if (!enabled_)
+	{
+		return false;
+	}
+	if (!registry_.registerAnimation(resourceName, anim))
+	{
+		return false;
+	}
+	manifestHash_ = registry_.getManifestHash();
+	if (!anim.filePath.empty())
+	{
+		ResourceDelta delta;
+		delta.addedOrModified.emplace_back(anim.filePath.data(), anim.filePath.size());
+		broadcastDelta(resourceName, delta);
+	}
+	return true;
+}
+
+void ResaAssetsComponent::unregisterResourceAnimations(StringView resourceName)
+{
+	if (!enabled_)
+	{
+		return;
+	}
+	if (registry_.unregisterResourceAnimations(resourceName))
 	{
 		manifestHash_ = registry_.getManifestHash();
 	}

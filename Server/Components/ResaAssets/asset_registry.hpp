@@ -45,6 +45,13 @@ struct RegisteredModel
 	Impl::String txdPath;
 };
 
+struct RegisteredAnimation
+{
+	Impl::String resourceName;
+	Impl::String lib;
+	Impl::String filePath;
+};
+
 class AssetRegistry final
 {
 public:
@@ -73,6 +80,8 @@ public:
 
 	bool registerModel(StringView resourceName, const ResaModelDef& model);
 	bool unregisterResourceModels(StringView resourceName);
+	bool registerAnimation(StringView resourceName, const ResaAnimationDef& anim);
+	bool unregisterResourceAnimations(StringView resourceName);
 
 	bool findByRawHash(StringView rawHash, AssetEntry& out) const;
 	bool findByVirtualPath(StringView virtualPath, AssetEntry& out) const;
@@ -105,6 +114,7 @@ private:
 	mutable std::shared_mutex mutex_;
 	std::unordered_map<Impl::String, std::vector<AssetEntry>> resources_;
 	std::unordered_map<Impl::String, std::vector<RegisteredModel>> resourceModels_;
+	std::unordered_map<Impl::String, std::vector<RegisteredAnimation>> resourceAnimations_;
 	std::unordered_map<Impl::String, AssetEntry> byRawHash_;
 	std::unordered_map<Impl::String, AssetEntry> byVirtualPath_;
 	Impl::String manifestHash_;
