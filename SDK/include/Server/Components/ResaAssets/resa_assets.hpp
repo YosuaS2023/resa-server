@@ -61,9 +61,9 @@ struct IResaAssetsComponent : public IComponent
 	virtual void unregisterResourceAssets(StringView resourceName) = 0;
 	virtual bool registerModel(StringView resourceName, const ResaModelDef& model) = 0;
 	virtual void unregisterResourceModels(StringView resourceName) = 0;
-	virtual bool registerAnimation(StringView resourceName, const ResaAnimationDef& anim) = 0;
-	virtual void unregisterResourceAnimations(StringView resourceName) = 0;
 	virtual bool pushAssetToPlayer(IPlayer& player, StringView virtualPath) = 0;
 	virtual StringView getManifestHash() const = 0;
 	virtual IEventDispatcher<ResaAssetsEventHandler>& getEventDispatcher() = 0;
+	virtual bool registerAnimation(StringView resourceName, const ResaAnimationDef& anim) = 0;
+	virtual void unregisterResourceAnimations(StringView resourceName) = 0;
 };
