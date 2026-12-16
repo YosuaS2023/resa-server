@@ -4,6 +4,7 @@ add_server_component(${ProjectId})
 target_link_libraries(${ProjectId} PRIVATE
     lua-lib
     CONAN_PKG::ghc-filesystem
+    CONAN_PKG::nlohmann_json
 )
 
 target_include_directories(${ProjectId} PRIVATE

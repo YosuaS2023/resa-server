@@ -34,7 +34,21 @@ void EventManager::RemoveListenersForResource(Resource* resource) {
     }
 }
 
+void EventManager::RegisterNetEvent(const std::string& eventName) {
+    if (!eventName.empty()) {
+        registeredNetEvents_.insert(eventName);
+    }
+}
+
+bool EventManager::IsNetEventRegistered(const std::string& eventName) const {
+    return registeredNetEvents_.find(eventName) != registeredNetEvents_.end();
+}
+
 void EventManager::TriggerEvent(const std::string& eventName, const std::vector<LuaValue>& args) {
+    TriggerNetEvent(eventName, -1, args);
+}
+
+void EventManager::TriggerNetEvent(const std::string& eventName, int sourcePlayerId, const std::vector<LuaValue>& args) {
     auto it = listeners_.find(eventName);
     if (it == listeners_.end()) return;
 
@@ -53,6 +67,11 @@ void EventManager::TriggerEvent(const std::string& eventName, const std::vector<
 
         lua_State* L = listener.resource->GetLua();
         if (!L) continue;
+
+        if (sourcePlayerId >= 0) {
+            lua_pushinteger(L, sourcePlayerId);
+            lua_setglobal(L, "source");
+        }
 
         lua_rawgeti(L, LUA_REGISTRYINDEX, listener.luaRef);
         if (!lua_isfunction(L, -1)) {

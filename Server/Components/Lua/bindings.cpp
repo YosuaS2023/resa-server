@@ -21,6 +21,8 @@
 #include <Server/Components/Console/console.hpp>
 #include <Server/Components/TextDraws/textdraws.hpp>
 #include <Server/Components/ResaAssets/resa_assets.hpp>
+#include <bitstream.hpp>
+#include <nlohmann/json.hpp>
 #include <sstream>
 #include <vector>
 #include <string>
@@ -93,6 +95,101 @@ static int Lua_TriggerEvent(lua_State* L) {
     }
 
     EventManager::Get().TriggerEvent(eventName, args);
+    return 0;
+}
+
+static nlohmann::json LuaValueToJson(lua_State* L, int idx) {
+    int t = lua_type(L, idx);
+    switch (t) {
+        case LUA_TBOOLEAN:
+            return static_cast<bool>(lua_toboolean(L, idx));
+        case LUA_TNUMBER:
+            if (lua_isinteger(L, idx)) {
+                return static_cast<int64_t>(lua_tointeger(L, idx));
+            }
+            return lua_tonumber(L, idx);
+        case LUA_TSTRING: {
+            size_t len = 0;
+            const char* str = lua_tolstring(L, idx, &len);
+            return std::string(str, len);
+        }
+        case LUA_TTABLE: {
+            int absIdx = lua_absindex(L, idx);
+            lua_Integer len = static_cast<lua_Integer>(lua_rawlen(L, absIdx));
+            bool isArray = (len > 0);
+            if (isArray) {
+                nlohmann::json arr = nlohmann::json::array();
+                for (lua_Integer i = 1; i <= len; ++i) {
+                    lua_rawgeti(L, absIdx, i);
+                    arr.push_back(LuaValueToJson(L, -1));
+                    lua_pop(L, 1);
+                }
+                return arr;
+            }
+            nlohmann::json obj = nlohmann::json::object();
+            lua_pushnil(L);
+            while (lua_next(L, absIdx) != 0) {
+                if (lua_type(L, -2) == LUA_TSTRING) {
+                    obj[lua_tostring(L, -2)] = LuaValueToJson(L, -1);
+                }
+                lua_pop(L, 1);
+            }
+            return obj;
+        }
+        default:
+            return nullptr;
+    }
+}
+
+static int Lua_RegisterNetEvent(lua_State* L) {
+    const char* eventName = luaL_checkstring(L, 1);
+    EventManager::Get().RegisterNetEvent(eventName);
+    return 0;
+}
+
+static int Lua_TriggerClientEvent(lua_State* L) {
+    const char* eventNameC = luaL_checkstring(L, 1);
+    std::string eventName(eventNameC);
+    int targetPlayerId = static_cast<int>(luaL_checkinteger(L, 2));
+    if (eventName.empty() || eventName.size() > 0xFFFFu) {
+        return 0;
+    }
+
+    ICore* core = ResourceManager::Get().GetCore();
+    if (!core) {
+        return 0;
+    }
+
+    nlohmann::json argsArr = nlohmann::json::array();
+    int nargs = lua_gettop(L);
+    for (int i = 3; i <= nargs; ++i) {
+        argsArr.push_back(LuaValueToJson(L, i));
+    }
+    std::string argsJson = argsArr.dump();
+    if (argsJson.size() > 1048576u) {
+        return 0;
+    }
+
+    NetworkBitStream bs;
+    bs.writeUINT8(251); // kPacketResaNet
+    bs.writeUINT16(1);  // ResaNetMessageType::LuaClientEvent
+    bs.writeUINT16(static_cast<uint16_t>(eventName.size()));
+    bs.writeArray(Span<const uint8_t>(reinterpret_cast<const uint8_t*>(eventName.data()), eventName.size()));
+    bs.writeUINT32(static_cast<uint32_t>(argsJson.size()));
+    if (!argsJson.empty()) {
+        bs.writeArray(Span<const uint8_t>(reinterpret_cast<const uint8_t*>(argsJson.data()), argsJson.size()));
+    }
+
+    Span<uint8_t> pktSpan(bs.GetData(), bs.GetNumberOfBitsUsed());
+    if (targetPlayerId == -1) {
+        for (IPlayer* player : core->getPlayers().entries()) {
+            if (player) {
+                player->sendPacket(pktSpan, OrderingChannel_Reliable, false);
+            }
+        }
+    } else if (IPlayer* player = core->getPlayers().get(targetPlayerId)) {
+        player->sendPacket(pktSpan, OrderingChannel_Reliable, false);
+    }
     return 0;
 }
 
@@ -5294,6 +5391,8 @@ void RegisterBindings(lua_State* L, Resource* resource) {
     // Core Event & Command Bus
     lua_register(L, "AddEventHandler", Lua_AddEventHandler);
     lua_register(L, "TriggerEvent", Lua_TriggerEvent);
+    lua_register(L, "RegisterNetEvent", Lua_RegisterNetEvent);
+    lua_register(L, "TriggerClientEvent", Lua_TriggerClientEvent);
     lua_register(L, "RegisterCommand", Lua_RegisterCommand);
     lua_register(L, "GetCurrentResourceName", Lua_GetCurrentResourceName);
     lua_register(L, "GetResourceState", Lua_GetResourceState);

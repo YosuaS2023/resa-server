@@ -22,6 +22,8 @@
 #include <Server/Components/Variables/variables.hpp>
 #include <Server/Components/Classes/classes.hpp>
 #include <Server/Components/ResaAssets/resa_assets.hpp>
+#include <bitstream.hpp>
+#include <nlohmann/json.hpp>
 #include <algorithm>
 #include <vector>
 
@@ -117,6 +119,7 @@ public:
             core_->getPlayers().getPlayerClickDispatcher().addEventHandler(this);
             core_->getPlayers().getPlayerStreamDispatcher().addEventHandler(this);
             core_->getPlayers().getPlayerUpdateDispatcher().addEventHandler(this);
+            core_->addPerPacketInEventHandler<251>(&resaNetHandler_);
         }
 
         // Auto-start all discovered resources in resources/
@@ -188,6 +191,7 @@ public:
             classes_->getEventDispatcher().removeEventHandler(this);
         }
         if (core_) {
+            core_->removePerPacketInEventHandler<251>(&resaNetHandler_);
             core_->getPlayers().getPlayerConnectDispatcher().removeEventHandler(this);
             core_->getPlayers().getPlayerSpawnDispatcher().removeEventHandler(this);
             core_->getPlayers().getPlayerTextDispatcher().removeEventHandler(this);
@@ -822,6 +826,78 @@ private:
     IObjectsComponent* objects_ = nullptr;
     IClassesComponent* classes_ = nullptr;
     IResaAssetsComponent* resaAssets_ = nullptr;
+
+    struct ResaNetHandler final : public SingleNetworkInEventHandler {
+        bool onReceive(IPlayer& peer, NetworkBitStream& bs) override {
+            uint16_t msgType = 0;
+            if (!bs.readUINT16(msgType)) {
+                return false;
+            }
+            if (msgType != 2) { // ResaNetMessageType::LuaServerEvent
+                return false;
+            }
+
+            uint16_t nameLen = 0;
+            if (!bs.readUINT16(nameLen) || nameLen == 0) {
+                return false;
+            }
+            std::string eventName(nameLen, '\0');
+            if (!bs.readArray(Span<uint8_t>(reinterpret_cast<uint8_t*>(eventName.data()), nameLen))) {
+                return false;
+            }
+
+            uint32_t argsLen = 0;
+            if (!bs.readUINT32(argsLen) || argsLen > 1048576u) {
+                return false;
+            }
+            std::string argsJson;
+            if (argsLen > 0) {
+                argsJson.resize(argsLen);
+                if (!bs.readArray(Span<uint8_t>(reinterpret_cast<uint8_t*>(argsJson.data()), argsLen))) {
+                    return false;
+                }
+            }
+
+            if (!EventManager::Get().IsNetEventRegistered(eventName)) {
+                return true;
+            }
+
+            std::vector<LuaValue> args;
+            if (!argsJson.empty()) {
+                try {
+                    nlohmann::json parsed = nlohmann::json::parse(argsJson);
+                    auto pushJsonArg = [&args](const nlohmann::json& item) {
+                        if (item.is_boolean()) {
+                            args.push_back(item.get<bool>());
+                        } else if (item.is_number_integer()) {
+                            args.push_back(item.get<int>());
+                        } else if (item.is_number_float()) {
+                            args.push_back(item.get<double>());
+                        } else if (item.is_string()) {
+                            args.push_back(item.get<std::string>());
+                        } else if (item.is_null()) {
+                            args.push_back(std::monostate{});
+                        } else {
+                            args.push_back(item.dump());
+                        }
+                    };
+                    if (parsed.is_array()) {
+                        args.reserve(parsed.size());
+                        for (const auto& item : parsed) {
+                            pushJsonArg(item);
+                        }
+                    } else {
+                        pushJsonArg(parsed);
+                    }
+                } catch (...) {
+                    return true;
+                }
+            }
+
+            EventManager::Get().TriggerNetEvent(eventName, peer.getID(), args);
+            return true;
+        }
+    } resaNetHandler_;
 };
 
 } // namespace Resa
