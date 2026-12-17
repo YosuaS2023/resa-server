@@ -736,6 +736,23 @@ static int Lua_GetPlayerName(lua_State* L) {
     return 1;
 }
 
+static int Lua_SetPlayerName(lua_State* L)
+{
+    int id = static_cast<int>(luaL_checkinteger(L, 1));
+    char* name = luaL_checkstring(L, 2);
+
+    ICore* core = ResourceManager::Get().GetCore();
+    if (!core) return 0;
+
+    IPlayer* player = core->getPlayers().get(id);
+    if (!player) {
+        lua_pushnil(L);
+        return 1;
+    }
+    player->setName(name);
+    return 1;
+}
+
 static int Lua_GetPlayerPos(lua_State* L) {
     int id = static_cast<int>(luaL_checkinteger(L, 1));
     ICore* core = ResourceManager::Get().GetCore();
@@ -5408,6 +5425,7 @@ void RegisterBindings(lua_State* L, Resource* resource) {
 
     // Players
     lua_register(L, "GetPlayerName", Lua_GetPlayerName);
+    lua_register(L, "SetPlayerName", Lua_SetPlayerPos);
     lua_register(L, "GetPlayerPos", Lua_GetPlayerPos);
     lua_register(L, "SetPlayerPos", Lua_SetPlayerPos);
     lua_register(L, "GetPlayerFacingAngle", Lua_GetPlayerFacingAngle);
