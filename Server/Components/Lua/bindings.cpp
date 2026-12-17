@@ -5425,7 +5425,7 @@ void RegisterBindings(lua_State* L, Resource* resource) {
 
     // Players
     lua_register(L, "GetPlayerName", Lua_GetPlayerName);
-    lua_register(L, "SetPlayerName", Lua_SetPlayerPos);
+    lua_register(L, "SetPlayerName", Lua_SetPlayerName);
     lua_register(L, "GetPlayerPos", Lua_GetPlayerPos);
     lua_register(L, "SetPlayerPos", Lua_SetPlayerPos);
     lua_register(L, "GetPlayerFacingAngle", Lua_GetPlayerFacingAngle);
