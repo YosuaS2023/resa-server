@@ -739,7 +739,7 @@ static int Lua_GetPlayerName(lua_State* L) {
 static int Lua_SetPlayerName(lua_State* L)
 {
     int id = static_cast<int>(luaL_checkinteger(L, 1));
-    char* name = luaL_checkstring(L, 2);
+    const char* name = luaL_checkstring(L, 2);
 
     ICore* core = ResourceManager::Get().GetCore();
     if (!core) return 0;
